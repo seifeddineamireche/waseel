@@ -1,0 +1,582 @@
+import { ConfigurationError, MessageInputError, WhatsAppApiError } from './errors.js';
+import { graphError, joinUrl, requestJson, resolveFetchOptions } from './http.js';
+import type { FetchOptions, JsonResponse, ResolvedFetchOptions } from './http.js';
+import { normalizePhone } from './phone.js';
+
+/**
+ * Graph API version used when `apiVersion` is not given. Taken from Meta's changelog, which lists
+ * v27.0 as the current version (introduced 2026-11-04):
+ * https://developers.facebook.com/docs/graph-api/changelog
+ * Override it with the `apiVersion` option.
+ */
+export const DEFAULT_GRAPH_API_VERSION = 'v27.0';
+
+export const DEFAULT_GRAPH_BASE_URL = 'https://graph.facebook.com';
+
+/**
+ * Limits taken from Meta's documentation. Lengths are counted in UTF-16 code units, the strict
+ * reading (the docs say "characters" without defining the unit).
+ */
+export const MESSAGE_LIMITS = {
+  /** Text message body. https://developers.facebook.com/docs/whatsapp/cloud-api/messages/text-messages */
+  textBody: 4096,
+  /** Reply-buttons message: body, button count, ids, titles, footer.
+   *  https://developers.facebook.com/docs/whatsapp/cloud-api/messages/interactive-reply-buttons-messages */
+  buttonsBody: 1024,
+  buttonsMax: 3,
+  buttonId: 256,
+  buttonTitle: 20,
+  /** Footer text, for reply buttons and for lists (both pages say 60). */
+  footer: 60,
+  /** List message limits.
+   *  https://developers.facebook.com/docs/whatsapp/cloud-api/messages/interactive-list-messages */
+  listBody: 4096,
+  listHeaderText: 60,
+  listButtonText: 20,
+  listSectionsMax: 10,
+  listRowsMax: 10,
+  listSectionTitle: 24,
+  listRowTitle: 24,
+  listRowDescription: 72,
+  listRowId: 200,
+  /** Caption of image, video and document messages.
+   *  https://developers.facebook.com/docs/whatsapp/cloud-api/messages/image-messages
+   *  https://developers.facebook.com/docs/whatsapp/cloud-api/messages/video-messages
+   *  https://developers.facebook.com/docs/whatsapp/cloud-api/messages/document-messages */
+  caption: 1024
+} as const;
+
+export interface WhatsAppClientOptions extends FetchOptions {
+  /** Access token of a system user or a temporary token from the Meta App dashboard. Never logged by this library. */
+  accessToken: string;
+  /** Id of the sending WhatsApp Business phone number (not the phone number itself). */
+  phoneNumberId: string;
+  /** Graph API version such as `v27.0`. Default: DEFAULT_GRAPH_API_VERSION. */
+  apiVersion?: string;
+  /** Default `https://graph.facebook.com`. */
+  baseUrl?: string;
+}
+
+export interface SendResult {
+  /** The message id (`wamid...`) from `messages[0].id`. */
+  messageId: string;
+  /** The recipient's WhatsApp id from `contacts[0].wa_id`, when the response has one. */
+  waId: string | undefined;
+  /** The parsed response body. */
+  raw: unknown;
+}
+
+export interface SendTextOptions {
+  /** Ask WhatsApp to render a preview of the first URL (it must start with http:// or https://). */
+  previewUrl?: boolean;
+  /** Id (`wamid...`) of a received message to reply to (sent as `context.message_id`). */
+  replyTo?: string;
+}
+
+export interface ReplyOption {
+  replyTo?: string;
+}
+
+/**
+ * Parameter of a template component. The `text`, `image`, `video`, `document`, `location` and
+ * `payload` shapes are shown in Meta's template pages; `currency` and `date_time` follow the
+ * parameter types the docs list (the pages fetched did not print their fields, so check them against
+ * https://developers.facebook.com/documentation/business-messaging/whatsapp/templates/overview ).
+ */
+export type TemplateMediaRef = { id: string; link?: undefined } | { link: string; id?: undefined };
+
+export type TemplateParameter =
+  | { type: 'text'; text: string; parameter_name?: string }
+  | {
+      type: 'currency';
+      currency: { fallback_value: string; code: string; amount_1000: number };
+      parameter_name?: string;
+    }
+  | { type: 'date_time'; date_time: { fallback_value: string }; parameter_name?: string }
+  | { type: 'image'; image: TemplateMediaRef }
+  | { type: 'video'; video: TemplateMediaRef }
+  | { type: 'document'; document: TemplateMediaRef & { filename?: string } }
+  | { type: 'location'; location: { latitude: string; longitude: string; name?: string; address?: string } }
+  | { type: 'payload'; payload: string };
+
+export type TemplateComponent =
+  | { type: 'header' | 'body'; parameters: TemplateParameter[] }
+  | {
+      type: 'button';
+      sub_type: 'quick_reply' | 'url';
+      /** Position of the button, as a string such as "0" (the docs show a string). */
+      index: string;
+      parameters: TemplateParameter[];
+    };
+
+export interface TemplateMessage {
+  /** Name of an approved template. */
+  name: string;
+  /** Language code such as `ar` or `en_US`, or `{ code, policy }`. */
+  language: string | { code: string; policy?: 'deterministic' };
+  components?: TemplateComponent[];
+}
+
+export interface ReplyButton {
+  id: string;
+  title: string;
+}
+
+export interface SendButtonsInput extends ReplyOption {
+  body: string;
+  buttons: ReplyButton[];
+  /** Text header. */
+  header?: string;
+  footer?: string;
+}
+
+export interface ListRow {
+  id: string;
+  title: string;
+  description?: string;
+}
+
+export interface ListSection {
+  title?: string;
+  rows: ListRow[];
+}
+
+export interface SendListInput extends ReplyOption {
+  body: string;
+  /** Label of the button that opens the list. */
+  buttonText: string;
+  sections: ListSection[];
+  /** Text header. */
+  header?: string;
+  footer?: string;
+}
+
+export type OutgoingMediaType = 'image' | 'video' | 'audio' | 'document' | 'sticker';
+
+export interface SendMediaInput extends ReplyOption {
+  type: OutgoingMediaType;
+  /** Id of uploaded media. Meta recommends it over `link`. Give exactly one of `id` and `link`. */
+  id?: string;
+  /** Public URL of the media. */
+  link?: string;
+  /** Allowed for image, video and document only. */
+  caption?: string;
+  /** Allowed for document only. Include the extension. */
+  filename?: string;
+  /** Audio only: send as a voice message (`audio.voice`). https://developers.facebook.com/docs/whatsapp/cloud-api/messages/audio-messages */
+  voice?: boolean;
+}
+
+export interface SendLocationInput extends ReplyOption {
+  latitude: number;
+  longitude: number;
+  name?: string;
+  address?: string;
+}
+
+export interface MarkAsReadOptions {
+  /**
+   * Also show the typing indicator. It stays until you send a reply or 25 seconds pass.
+   * https://developers.facebook.com/docs/whatsapp/cloud-api/typing-indicators
+   */
+  typingIndicator?: boolean;
+}
+
+const API_VERSION_PATTERN = /^v\d+\.\d+$/;
+
+/**
+ * The docs do not say how "characters" are counted. UTF-16 code units are never fewer than code
+ * points, so counting them cannot let a message through that is over the limit by either measure
+ * (an emoji outside the BMP counts as 2).
+ */
+function len(value: string): number {
+  return value.length;
+}
+
+function isBlank(value: unknown): boolean {
+  return typeof value !== 'string' || value.trim() === '';
+}
+
+function asRecord(value: unknown): Record<string, unknown> | undefined {
+  return typeof value === 'object' && value !== null && !Array.isArray(value)
+    ? (value as Record<string, unknown>)
+    : undefined;
+}
+
+function checkRequiredText(issues: string[], label: string, value: unknown, max: number): void {
+  if (typeof value !== 'string' || value.trim() === '') {
+    issues.push(`${label} is required`);
+    return;
+  }
+  if (len(value) > max) issues.push(`${label} is ${len(value)} characters, the maximum is ${max}`);
+}
+
+function checkOptionalText(issues: string[], label: string, value: unknown, max: number): void {
+  if (value === undefined) return;
+  if (typeof value !== 'string') {
+    issues.push(`${label} must be a string`);
+    return;
+  }
+  if (value.trim() === '') {
+    issues.push(`${label} must not be empty (leave it out instead)`);
+    return;
+  }
+  if (len(value) > max) issues.push(`${label} is ${len(value)} characters, the maximum is ${max}`);
+}
+
+function checkReplyTo(issues: string[], replyTo: unknown): void {
+  if (replyTo !== undefined && isBlank(replyTo)) issues.push('replyTo must be a non-empty message id');
+}
+
+function fail(issues: string[]): void {
+  if (issues.length > 0) throw new MessageInputError(issues);
+}
+
+export class WhatsAppClient {
+  readonly phoneNumberId: string;
+  readonly apiVersion: string;
+  readonly baseUrl: string;
+  readonly #token: string;
+  readonly #http: ResolvedFetchOptions;
+
+  constructor(options: WhatsAppClientOptions) {
+    if (isBlank(options?.accessToken)) throw new ConfigurationError('accessToken is required');
+    // The token is checked without being echoed: some fetch implementations quote an invalid header
+    // value in their error message.
+    if (!/^[\x21-\x7E]+$/.test(options.accessToken.trim())) {
+      throw new ConfigurationError('accessToken must be printable ASCII without spaces');
+    }
+    if (isBlank(options.phoneNumberId)) throw new ConfigurationError('phoneNumberId is required');
+    // The id is placed in the URL path; digits only rules out "..", "/" and other path tricks.
+    if (!/^[0-9]+$/.test(options.phoneNumberId.trim())) {
+      throw new ConfigurationError('phoneNumberId must contain digits only');
+    }
+    const apiVersion = options.apiVersion ?? DEFAULT_GRAPH_API_VERSION;
+    if (!API_VERSION_PATTERN.test(apiVersion)) {
+      throw new ConfigurationError(`apiVersion must look like "v27.0", got "${String(apiVersion)}"`);
+    }
+    const baseUrl = options.baseUrl ?? DEFAULT_GRAPH_BASE_URL;
+    if (isBlank(baseUrl) || !/^https?:\/\//i.test(baseUrl)) {
+      throw new ConfigurationError('baseUrl must start with http:// or https://');
+    }
+    this.#token = options.accessToken.trim();
+    this.phoneNumberId = options.phoneNumberId.trim();
+    this.apiVersion = apiVersion;
+    this.baseUrl = baseUrl;
+    this.#http = resolveFetchOptions(options);
+  }
+
+  /**
+   * Sends a text message. Free-form messages can only be sent inside the customer service window;
+   * otherwise send a template.
+   * https://developers.facebook.com/docs/whatsapp/cloud-api/messages/text-messages
+   * Replies: https://developers.facebook.com/documentation/business-messaging/whatsapp/messages/contextual-replies.md
+   */
+  async sendText(to: string, text: string, opts: SendTextOptions = {}): Promise<SendResult> {
+    const issues: string[] = [];
+    const recipient = this.#recipient(to, issues);
+    checkRequiredText(issues, 'text', text, MESSAGE_LIMITS.textBody);
+    checkReplyTo(issues, opts.replyTo);
+    fail(issues);
+    const textObject: Record<string, unknown> = { body: text };
+    if (opts.previewUrl !== undefined) textObject.preview_url = opts.previewUrl;
+    return this.#send(recipient, 'text', { text: textObject }, opts.replyTo);
+  }
+
+  /**
+   * Sends an approved template (needed outside the customer service window).
+   * https://developers.facebook.com/documentation/business-messaging/whatsapp/templates/overview
+   * The docs fetched give no length limits for template parameters, so none are checked here.
+   */
+  async sendTemplate(to: string, template: TemplateMessage, opts: ReplyOption = {}): Promise<SendResult> {
+    const issues: string[] = [];
+    const recipient = this.#recipient(to, issues);
+    if (isBlank(template?.name)) issues.push('template name is required');
+    const code = typeof template?.language === 'string' ? template.language : template?.language?.code;
+    if (isBlank(code)) issues.push('template language is required');
+    checkReplyTo(issues, opts.replyTo);
+    fail(issues);
+    const language: Record<string, unknown> = { code };
+    if (typeof template.language !== 'string' && template.language.policy !== undefined) {
+      language.policy = template.language.policy;
+    }
+    const body: Record<string, unknown> = { name: template.name, language };
+    if (template.components !== undefined) body.components = template.components;
+    return this.#send(recipient, 'template', { template: body }, opts.replyTo);
+  }
+
+  /**
+   * Sends up to 3 quick-reply buttons.
+   * https://developers.facebook.com/docs/whatsapp/cloud-api/messages/interactive-reply-buttons-messages
+   * The page gives no length limit for a text header, so none is checked.
+   */
+  async sendButtons(to: string, input: SendButtonsInput): Promise<SendResult> {
+    const issues: string[] = [];
+    const recipient = this.#recipient(to, issues);
+    checkRequiredText(issues, 'body', input.body, MESSAGE_LIMITS.buttonsBody);
+    checkOptionalText(issues, 'footer', input.footer, MESSAGE_LIMITS.footer);
+    if (input.header !== undefined && isBlank(input.header)) issues.push('header must be a non-empty string');
+    checkReplyTo(issues, input.replyTo);
+    const buttons = Array.isArray(input.buttons) ? input.buttons : [];
+    if (buttons.length < 1 || buttons.length > MESSAGE_LIMITS.buttonsMax) {
+      issues.push(`buttons must have 1 to ${MESSAGE_LIMITS.buttonsMax} entries, got ${buttons.length}`);
+    }
+    const ids = new Set<string>();
+    const titles = new Set<string>();
+    buttons.forEach((button, i) => {
+      const label = `button ${i + 1}`;
+      checkRequiredText(issues, `${label} id`, button?.id, MESSAGE_LIMITS.buttonId);
+      checkRequiredText(issues, `${label} title`, button?.title, MESSAGE_LIMITS.buttonTitle);
+      if (typeof button?.id === 'string') {
+        if (ids.has(button.id)) issues.push(`${label} id "${button.id}" is used twice (ids must be unique)`);
+        ids.add(button.id);
+      }
+      if (typeof button?.title === 'string') {
+        if (titles.has(button.title)) issues.push(`${label} title "${button.title}" is used twice (titles must be unique)`);
+        titles.add(button.title);
+      }
+    });
+    fail(issues);
+    const interactive: Record<string, unknown> = {
+      type: 'button',
+      body: { text: input.body },
+      action: { buttons: buttons.map((b) => ({ type: 'reply', reply: { id: b.id, title: b.title } })) }
+    };
+    if (input.header !== undefined) interactive.header = { type: 'text', text: input.header };
+    if (input.footer !== undefined) interactive.footer = { text: input.footer };
+    return this.#send(recipient, 'interactive', { interactive }, input.replyTo);
+  }
+
+  /**
+   * Sends a list message: up to 10 sections and 10 rows in total.
+   * https://developers.facebook.com/docs/whatsapp/cloud-api/messages/interactive-list-messages
+   * The page marks the section title (max 24) as required. A title is required here when there is
+   * more than one section (so the user can tell the sections apart); with a single section it is
+   * optional, because the page does not say whether a lone section may omit it, and the API judges.
+   */
+  async sendList(to: string, input: SendListInput): Promise<SendResult> {
+    const issues: string[] = [];
+    const recipient = this.#recipient(to, issues);
+    checkRequiredText(issues, 'body', input.body, MESSAGE_LIMITS.listBody);
+    checkRequiredText(issues, 'buttonText', input.buttonText, MESSAGE_LIMITS.listButtonText);
+    checkOptionalText(issues, 'header', input.header, MESSAGE_LIMITS.listHeaderText);
+    checkOptionalText(issues, 'footer', input.footer, MESSAGE_LIMITS.footer);
+    checkReplyTo(issues, input.replyTo);
+    const sections = Array.isArray(input.sections) ? input.sections : [];
+    if (sections.length < 1 || sections.length > MESSAGE_LIMITS.listSectionsMax) {
+      issues.push(`sections must have 1 to ${MESSAGE_LIMITS.listSectionsMax} entries, got ${sections.length}`);
+    }
+    let totalRows = 0;
+    const rowIds = new Set<string>();
+    sections.forEach((section, s) => {
+      const sLabel = `section ${s + 1}`;
+      if (sections.length > 1) checkRequiredText(issues, `${sLabel} title`, section?.title, MESSAGE_LIMITS.listSectionTitle);
+      else checkOptionalText(issues, `${sLabel} title`, section?.title, MESSAGE_LIMITS.listSectionTitle);
+      const rows = Array.isArray(section?.rows) ? section.rows : [];
+      if (rows.length === 0) issues.push(`${sLabel} has no rows`);
+      totalRows += rows.length;
+      rows.forEach((row, r) => {
+        const label = `${sLabel} row ${r + 1}`;
+        checkRequiredText(issues, `${label} id`, row?.id, MESSAGE_LIMITS.listRowId);
+        checkRequiredText(issues, `${label} title`, row?.title, MESSAGE_LIMITS.listRowTitle);
+        checkOptionalText(issues, `${label} description`, row?.description, MESSAGE_LIMITS.listRowDescription);
+        if (typeof row?.id === 'string') {
+          if (rowIds.has(row.id)) issues.push(`${label} id "${row.id}" is used twice (row ids must be unique)`);
+          rowIds.add(row.id);
+        }
+      });
+    });
+    if (totalRows > MESSAGE_LIMITS.listRowsMax) {
+      issues.push(`the list has ${totalRows} rows in total, the maximum is ${MESSAGE_LIMITS.listRowsMax}`);
+    }
+    fail(issues);
+    const interactive: Record<string, unknown> = {
+      type: 'list',
+      body: { text: input.body },
+      action: {
+        button: input.buttonText,
+        sections: sections.map((section) => {
+          const out: Record<string, unknown> = {};
+          if (section.title !== undefined) out.title = section.title;
+          out.rows = section.rows.map((row) => {
+            const r: Record<string, unknown> = { id: row.id, title: row.title };
+            if (row.description !== undefined) r.description = row.description;
+            return r;
+          });
+          return out;
+        })
+      }
+    };
+    if (input.header !== undefined) interactive.header = { type: 'text', text: input.header };
+    if (input.footer !== undefined) interactive.footer = { text: input.footer };
+    return this.#send(recipient, 'interactive', { interactive }, input.replyTo);
+  }
+
+  /**
+   * Sends an image, video, audio, document or sticker, by uploaded media id or public link.
+   * Meta recommends the id. This library does not upload media.
+   * Caption (max 1024): image, video, document. Filename: document. Audio and sticker take neither.
+   * https://developers.facebook.com/docs/whatsapp/cloud-api/messages/image-messages
+   * https://developers.facebook.com/docs/whatsapp/cloud-api/messages/video-messages
+   * https://developers.facebook.com/docs/whatsapp/cloud-api/messages/document-messages
+   * https://developers.facebook.com/docs/whatsapp/cloud-api/messages/audio-messages
+   * https://developers.facebook.com/docs/whatsapp/cloud-api/messages/sticker-messages
+   */
+  async sendMedia(to: string, input: SendMediaInput): Promise<SendResult> {
+    const issues: string[] = [];
+    const recipient = this.#recipient(to, issues);
+    const types: OutgoingMediaType[] = ['image', 'video', 'audio', 'document', 'sticker'];
+    if (!types.includes(input.type)) issues.push(`type must be one of ${types.join(', ')}`);
+    const hasId = input.id !== undefined;
+    const hasLink = input.link !== undefined;
+    if (hasId === hasLink) issues.push('give exactly one of id and link');
+    if (hasId && isBlank(input.id)) issues.push('id must be a non-empty string');
+    if (hasLink && isBlank(input.link)) issues.push('link must be a non-empty string');
+    const captionAllowed = input.type === 'image' || input.type === 'video' || input.type === 'document';
+    if (input.caption !== undefined) {
+      if (!captionAllowed) issues.push(`a ${input.type} message does not take a caption`);
+      else checkOptionalText(issues, 'caption', input.caption, MESSAGE_LIMITS.caption);
+    }
+    if (input.filename !== undefined) {
+      if (input.type !== 'document') issues.push(`a ${input.type} message does not take a filename`);
+      else if (isBlank(input.filename)) issues.push('filename must be a non-empty string');
+    }
+    if (input.voice !== undefined && input.type !== 'audio') issues.push(`a ${input.type} message does not take voice`);
+    checkReplyTo(issues, input.replyTo);
+    fail(issues);
+    const media: Record<string, unknown> = {};
+    if (input.voice !== undefined) media.voice = input.voice;
+    if (hasId) media.id = input.id;
+    if (hasLink) media.link = input.link;
+    if (input.caption !== undefined) media.caption = input.caption;
+    if (input.filename !== undefined) media.filename = input.filename;
+    return this.#send(recipient, input.type, { [input.type]: media }, input.replyTo);
+  }
+
+  /**
+   * Sends a location. The docs show latitude and longitude as strings of decimal degrees and give
+   * no ranges; the range check here (-90..90, -180..180) is only the geographic definition.
+   * https://developers.facebook.com/docs/whatsapp/cloud-api/messages/location-messages
+   */
+  async sendLocation(to: string, input: SendLocationInput): Promise<SendResult> {
+    const issues: string[] = [];
+    const recipient = this.#recipient(to, issues);
+    if (typeof input.latitude !== 'number' || !Number.isFinite(input.latitude) || Math.abs(input.latitude) > 90) {
+      issues.push('latitude must be a number between -90 and 90');
+    }
+    if (typeof input.longitude !== 'number' || !Number.isFinite(input.longitude) || Math.abs(input.longitude) > 180) {
+      issues.push('longitude must be a number between -180 and 180');
+    }
+    if (input.name !== undefined && typeof input.name !== 'string') issues.push('name must be a string');
+    if (input.address !== undefined && typeof input.address !== 'string') issues.push('address must be a string');
+    checkReplyTo(issues, input.replyTo);
+    fail(issues);
+    const location: Record<string, unknown> = {
+      latitude: String(input.latitude),
+      longitude: String(input.longitude)
+    };
+    if (input.name !== undefined) location.name = input.name;
+    if (input.address !== undefined) location.address = input.address;
+    return this.#send(recipient, 'location', { location }, input.replyTo);
+  }
+
+  /**
+   * Reacts to a message you received. The docs do not describe removing a reaction (for example
+   * with an empty emoji), so an empty emoji is refused. The target must be a message from the user,
+   * at most 30 days old, and not itself a reaction (error 131009 otherwise).
+   * https://developers.facebook.com/docs/whatsapp/cloud-api/messages/reaction-messages
+   */
+  async sendReaction(to: string, messageId: string, emoji: string): Promise<SendResult> {
+    const issues: string[] = [];
+    const recipient = this.#recipient(to, issues);
+    if (isBlank(messageId)) issues.push('messageId is required');
+    if (isBlank(emoji)) issues.push('emoji is required');
+    fail(issues);
+    return this.#send(recipient, 'reaction', { reaction: { message_id: messageId, emoji } });
+  }
+
+  /**
+   * Marks an incoming message as read, optionally with the typing indicator. The API answers
+   * `{ "success": true }`.
+   * https://developers.facebook.com/docs/whatsapp/cloud-api/guides/mark-message-as-read
+   * https://developers.facebook.com/docs/whatsapp/cloud-api/typing-indicators
+   */
+  async markAsRead(messageId: string, opts: MarkAsReadOptions = {}): Promise<void> {
+    if (isBlank(messageId)) throw new MessageInputError(['messageId is required']);
+    const body: Record<string, unknown> = { messaging_product: 'whatsapp', status: 'read', message_id: messageId };
+    if (opts.typingIndicator === true) body.typing_indicator = { type: 'text' };
+    const res = await this.#post(body);
+    if (asRecord(res.body)?.success !== true) {
+      throw new WhatsAppApiError(res.status, 'mark as read: the response did not contain success: true', {
+        body: res.body ?? res.text
+      });
+    }
+  }
+
+  #recipient(to: string, issues: string[]): string {
+    try {
+      return normalizePhone(to);
+    } catch (err) {
+      if (err instanceof MessageInputError) issues.push(...err.issues);
+      else issues.push('to is not a valid phone number');
+      return '';
+    }
+  }
+
+  async #send(
+    to: string,
+    type: string,
+    payload: Record<string, unknown>,
+    replyTo?: string
+  ): Promise<SendResult> {
+    const body: Record<string, unknown> = { messaging_product: 'whatsapp', recipient_type: 'individual', to };
+    if (replyTo !== undefined) body.context = { message_id: replyTo };
+    body.type = type;
+    Object.assign(body, payload);
+    const res = await this.#post(body);
+    return parseSendResponse(res);
+  }
+
+  async #post(body: Record<string, unknown>): Promise<JsonResponse> {
+    const url = joinUrl(this.baseUrl, `${this.apiVersion}/${encodeURIComponent(this.phoneNumberId)}/messages`);
+    let res: JsonResponse;
+    try {
+      res = await requestJson(
+        { method: 'POST', url, headers: { Authorization: `Bearer ${this.#token}` }, body },
+        this.#http
+      );
+    } catch (err) {
+      // Defence in depth: if a fetch implementation quoted the token in its error, drop the error.
+      if (err instanceof WhatsAppApiError && (err.message.includes(this.#token) || String(err.cause).includes(this.#token))) {
+        throw new WhatsAppApiError(err.status, 'request failed (details withheld because they contained the access token)');
+      }
+      throw err;
+    }
+    if (res.status < 200 || res.status >= 300) throw graphError(res);
+    return res;
+  }
+
+  toJSON(): { phoneNumberId: string; apiVersion: string; baseUrl: string } {
+    return { phoneNumberId: this.phoneNumberId, apiVersion: this.apiVersion, baseUrl: this.baseUrl };
+  }
+}
+
+/**
+ * Response shape: `{ messaging_product, contacts: [{ input, wa_id }], messages: [{ id }] }`.
+ * https://developers.facebook.com/docs/whatsapp/cloud-api/messages/text-messages
+ */
+function parseSendResponse(res: JsonResponse): SendResult {
+  const body = asRecord(res.body);
+  const rawMessages = body?.messages;
+  const messages: unknown[] = Array.isArray(rawMessages) ? rawMessages : [];
+  const id = asRecord(messages[0])?.id;
+  if (typeof id !== 'string' || id === '') {
+    throw new WhatsAppApiError(res.status, 'the API answered without messages[0].id, so the send is not confirmed', {
+      body: res.body ?? res.text
+    });
+  }
+  const rawContacts = body?.contacts;
+  const contacts: unknown[] = Array.isArray(rawContacts) ? rawContacts : [];
+  const waId = asRecord(contacts[0])?.wa_id;
+  return { messageId: id, waId: typeof waId === 'string' ? waId : undefined, raw: res.body };
+}

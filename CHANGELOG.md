@@ -1,0 +1,14 @@
+# Changelog
+
+## 0.1.0 (unreleased)
+
+First release. Not published to npm yet, and not yet tested against a live WhatsApp Business account.
+
+- `WhatsAppClient`: send text, template, interactive button and list, media, location and reaction messages, and mark a message as read, through the official WhatsApp Cloud API. Messages are validated against the documented limits before anything is sent.
+- Webhooks: `verifySubscription()` for the verification request, `verifySignature()` for `X-Hub-Signature-256`, `parseWebhook()` for incoming messages and statuses, and `verifyWebhook()` which does the signature check and the parsing on the same raw body. A blank secret or token is a configuration error, never a pass.
+- `normalizePhone()`: digits-only international numbers, with Arabic-Indic and Persian digits accepted.
+- `normalizeArabic()`, `matchKeywords()` and `createKeywordRouter()` for keyword matching in Arabic bots.
+- `isWithinServiceWindow()` and `serviceWindowEndsAt()` for the 24-hour customer service window.
+- Typed errors: `ConfigurationError`, `MessageInputError`, `WhatsAppApiError` (with `status`, 0 when there was no response, plus `code`, `subcode` and `fbtraceId`) and `WebhookVerificationError`.
+- Zero runtime dependencies. Requests are never redirected, so the access token is sent only to the Graph API host (or the `baseUrl` you set).
+- Not included: media upload and download, template management, Flows, catalog and commerce.

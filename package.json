@@ -1,0 +1,56 @@
+{
+  "name": "waseel",
+  "version": "0.1.0",
+  "description": "Send WhatsApp messages and verify webhooks with the official WhatsApp Cloud API, plus Arabic keyword matching for bots. TypeScript, zero runtime dependencies. Unofficial.",
+  "type": "module",
+  "main": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js"
+    },
+    "./package.json": "./package.json"
+  },
+  "files": [
+    "dist",
+    "README.md",
+    "LICENSE",
+    "CHANGELOG.md"
+  ],
+  "sideEffects": false,
+  "engines": {
+    "node": ">=20"
+  },
+  "scripts": {
+    "build": "node -e \"require('fs').rmSync('dist',{recursive:true,force:true})\" && tsc -p tsconfig.json",
+    "typecheck": "tsc --noEmit -p tsconfig.json && tsc --noEmit -p tsconfig.test.json",
+    "test": "node -e \"require('fs').rmSync('dist-tests',{recursive:true,force:true})\" && tsc -p tsconfig.test.json && node scripts/run-tests.mjs",
+    "prepublishOnly": "npm run typecheck && npm test && npm run build"
+  },
+  "keywords": [
+    "whatsapp",
+    "whatsapp-cloud-api",
+    "whatsapp-business",
+    "webhook",
+    "chatbot",
+    "arabic",
+    "meta",
+    "graph-api",
+    "mena"
+  ],
+  "author": "Seif Eddine Amireche (https://github.com/seifeddineamireche)",
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/seifeddineamireche/waseel.git"
+  },
+  "bugs": {
+    "url": "https://github.com/seifeddineamireche/waseel/issues"
+  },
+  "homepage": "https://github.com/seifeddineamireche/waseel#readme",
+  "devDependencies": {
+    "@types/node": "^20.17.0",
+    "typescript": "^5.8.2"
+  }
+}

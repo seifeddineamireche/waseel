@@ -1,0 +1,222 @@
+# waseel
+
+[![CI](https://github.com/seifeddineamireche/waseel/actions/workflows/ci.yml/badge.svg)](https://github.com/seifeddineamireche/waseel/actions/workflows/ci.yml)
+[![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
+
+waseel is a TypeScript library for the official **WhatsApp Cloud API** (Meta Graph API). It sends messages, verifies and parses webhooks, normalizes phone numbers, and matches Arabic keywords for simple bots. It has zero runtime dependencies and uses only `fetch` and `node:crypto`.
+
+> **Unofficial.** waseel is not made, endorsed or supported by Meta or WhatsApp. It uses only the official Cloud API, never WhatsApp Web or any reverse-engineered protocol. It was written from Meta's public documentation and has **not yet been tested against a live WhatsApp Business account** (see [Limits](#limits)). Try it with the test number Meta gives you first.
+
+وسيط: مكتبة TypeScript مفتوحة المصدر وبدون اعتماديات للتعامل مع واجهة WhatsApp Cloud API الرسمية: إرسال الرسائل، والتحقق من الـ webhook وقراءته، وتوحيد أرقام الهواتف، ومطابقة الكلمات المفتاحية العربية لبوتات بسيطة. المكتبة غير رسمية وغير تابعة لشركة Meta أو WhatsApp، ولم تُجرَّب بعد على حساب WhatsApp Business حقيقي.
+
+## Install
+
+waseel is not on npm yet. Until the first release, build it from source (Node.js 20 or later):
+
+```sh
+git clone https://github.com/seifeddineamireche/waseel.git
+cd waseel
+npm ci
+npm run build
+```
+
+After the first release it will be `npm install waseel`. ESM only.
+
+## What you need from Meta
+
+You need a Meta developer app with the WhatsApp product added. Meta's guide is [Get started with the Cloud API](https://developers.facebook.com/docs/whatsapp/cloud-api/get-started). In general terms:
+
+| Value | Where it comes from |
+| --- | --- |
+| Access token | In the app dashboard, the API Setup panel has a button to generate a temporary token, which expires quickly. For production, create a system user in Business Settings, assign it your app and WhatsApp account, and generate a token with the `whatsapp_business_messaging` permission (the guide also lists `whatsapp_business_management` and `business_management`). |
+| Phone number id | Shown in the API Setup panel when you pick the sending number. It is not the phone number itself. Incoming webhooks also carry it as `metadata.phone_number_id`. |
+| App secret | In the app dashboard under App settings, Basic. It signs every webhook in the `X-Hub-Signature-256` header. See [Webhooks getting started](https://developers.facebook.com/docs/graph-api/webhooks/getting-started). |
+| Verify token | A string you choose yourself. You enter the same string in the app's webhook configuration, and Meta sends it back in the verification request so you can check it. |
+
+The dashboard changes over time, so follow Meta's current pages if a label differs. Keep all four values on your server, outside the repository.
+
+## Quick start
+
+Send a text:
+
+```ts
+import { WhatsAppClient, MessageInputError, WhatsAppApiError } from 'waseel';
+
+const client = new WhatsAppClient({
+  accessToken: process.env.WHATSAPP_TOKEN!,
+  phoneNumberId: process.env.WHATSAPP_PHONE_NUMBER_ID!
+});
+
+try {
+  // Full international number. Any formatting is accepted: "+966 50 123 4567".
+  const sent = await client.sendText('+966501234567', 'مرحبا');
+  console.log(sent.messageId);
+} catch (err) {
+  if (err instanceof MessageInputError) console.error(err.issues);
+  else if (err instanceof WhatsAppApiError) console.error(err.status, err.code, err.message);
+  else throw err;
+}
+```
+
+Receive webhooks with `node:http`. The signature is computed over the raw bytes, so read the body as it arrives and do not parse it first:
+
+```ts
+import { createServer } from 'node:http';
+import {
+  WhatsAppClient,
+  WebhookVerificationError,
+  createKeywordRouter,
+  verifySubscription,
+  verifyWebhook
+} from 'waseel';
+
+const client = new WhatsAppClient({
+  accessToken: process.env.WHATSAPP_TOKEN!,
+  phoneNumberId: process.env.WHATSAPP_PHONE_NUMBER_ID!
+});
+
+const route = createKeywordRouter([
+  { id: 'hours', keywords: ['ساعات العمل', 'متى تفتحون'] },
+  { id: 'price', keywords: ['السعر', 'الأسعار', 'كم'], match: 'word' }
+]);
+
+const seen = new Set<string>(); // use a shared store with an expiry in production
+
+createServer(async (req, res) => {
+  const url = new URL(req.url ?? '/', 'http://localhost');
+  if (url.pathname !== '/webhook') return void res.writeHead(404).end();
+
+  if (req.method === 'GET') {
+    // Meta's verification request, sent when you save the webhook URL.
+    try {
+      const challenge = verifySubscription(Object.fromEntries(url.searchParams), process.env.WHATSAPP_VERIFY_TOKEN!);
+      return void res.writeHead(200, { 'Content-Type': 'text/plain' }).end(challenge);
+    } catch {
+      return void res.writeHead(403).end();
+    }
+  }
+
+  const chunks: Buffer[] = [];
+  for await (const chunk of req) chunks.push(chunk as Buffer);
+  try {
+    const events = verifyWebhook({ body: Buffer.concat(chunks), headers: req.headers }, process.env.WHATSAPP_APP_SECRET!);
+    res.writeHead(200).end(); // answer quickly, then work
+    for (const message of events.messages) {
+      if (seen.has(message.id)) continue; // a webhook can be delivered more than once
+      seen.add(message.id);
+      if (message.type !== 'text' || message.from === undefined) continue;
+      const hit = route(message.body);
+      if (hit?.rule.id === 'hours') await client.sendText(message.from, 'نفتح من 9 إلى 5');
+    }
+  } catch (err) {
+    if (err instanceof WebhookVerificationError) return void res.writeHead(401).end();
+    console.error(err instanceof Error ? err.message : err);
+    if (!res.headersSent) res.writeHead(500).end();
+  }
+}).listen(3000);
+```
+
+`message.from` is the sender's `wa_id`, which `sendText` accepts as it is. It can be missing for users who chose a WhatsApp username, so check it first.
+
+## Sending messages
+
+```ts
+const to = '+966501234567';
+
+await client.sendText(to, 'Your order has shipped', { previewUrl: false });
+await client.sendButtons(to, {
+  body: 'Confirm your appointment?',
+  buttons: [{ id: 'yes', title: 'Yes' }, { id: 'no', title: 'No' }]
+});
+await client.sendList(to, {
+  body: 'Choose a branch',
+  buttonText: 'Branches',
+  sections: [{ title: 'Riyadh', rows: [{ id: 'olaya', title: 'Olaya', description: 'Open until 11 pm' }] }]
+});
+await client.sendTemplate(to, {
+  name: 'order_confirmation',
+  language: 'ar',
+  components: [{ type: 'body', parameters: [{ type: 'text', text: '1042' }] }]
+});
+await client.sendMedia(to, { type: 'image', link: 'https://example.com/receipt.png', caption: 'Receipt' });
+await client.markAsRead(incomingMessageId, { typingIndicator: true });
+```
+
+- The methods are:
+  - `sendText`, `sendTemplate`, `sendButtons` (1 to 3 reply buttons) and `sendList`;
+  - `sendMedia` (image, video, audio, document or sticker, by uploaded media `id` or a public `link`);
+  - `sendLocation`, `sendReaction` and `markAsRead`.
+- Every send returns `{ messageId, waId, raw }`. Pass `replyTo` with a message id to send it as a reply.
+- `to` goes through `normalizePhone()` with no default country, so pass full international numbers.
+- The limits documented by Meta are checked before anything is sent: text 4096 characters, button title 20, at most 10 list rows, caption 1024 and the rest. A `MessageInputError` lists every problem at once. The full table is exported as `MESSAGE_LIMITS`.
+- The default Graph API version is `DEFAULT_GRAPH_API_VERSION`. Set `apiVersion` to pin another one.
+- The client never returns a fake result: a 2xx answer without a message id throws `WhatsAppApiError`. The access token is kept in a private field and never appears in errors, results or `JSON.stringify(client)`.
+
+## Webhooks
+
+Meta calls your webhook URL in two ways:
+- once with GET, to verify it;
+- then with POST, for every event.
+
+- **`verifySubscription(query, verifyToken)`** checks `hub.mode` and `hub.verify_token` in constant time, and returns `hub.challenge` for you to send back.
+- **`verifyWebhook({ body, headers }, appSecret)`** checks `X-Hub-Signature-256`, which is `sha256=` followed by the HMAC-SHA256 of the raw body, keyed with your app secret. It checks this **before** it parses anything. A bad or missing signature throws `WebhookVerificationError`.
+  - `verifySignature()` does the check alone.
+  - `parseWebhook()` parses a payload you have already verified.
+- A blank verify token or app secret throws `ConfigurationError`. The check never passes by default.
+- **Messages:** `events.messages` is a union on `type`, so TypeScript narrows each case:
+  - text;
+  - image, video, audio, document, sticker;
+  - location, contacts;
+  - interactive (a button reply or a list reply, in `reply`);
+  - button (a template quick reply);
+  - reaction, order, system;
+  - `unsupported`, for an unknown or malformed type, with its raw object. This never throws.
+- **Statuses:** `events.statuses` holds `sent`, `delivered`, `read` and `failed`, or any other status string kept as it is. Each status includes `errors`, `conversation` and `pricing` when Meta sends them. `events.errors` holds errors at the webhook level.
+- **Skipped items:** items that cannot be used, such as one with no id or a bad timestamp, are listed in `events.skipped` instead of crashing the parser.
+- **Duplicates:** a webhook can arrive more than once. Deduplicate messages by `id`, and statuses by `id` plus `status`. Answer 200 quickly and do the work afterwards.
+
+## The 24-hour window and templates
+
+Meta only allows free-form (non-template) messages within 24 hours of the customer's last message to you. Outside that window you must send an approved message template with `sendTemplate()`. Templates are created and approved in Meta's WhatsApp Manager, not by waseel. See Meta's [messages documentation](https://developers.facebook.com/docs/whatsapp/cloud-api/guides/send-messages).
+
+`isWithinServiceWindow(lastUserMessageAt, now?)` and `serviceWindowEndsAt(lastUserMessageAt)` do the date arithmetic. They take a `Date`, epoch milliseconds, an ISO string, or a webhook timestamp string (epoch seconds). waseel does not enforce the window when sending: Meta answers with an error, which becomes a `WhatsAppApiError`.
+
+## Phone numbers and Arabic keywords
+
+- `normalizePhone(input, { defaultCountryCode? })` returns digits only, with the country code and no plus sign, the form the API uses. It accepts spaces, dashes, parentheses, a `+` or `00` prefix, and Arabic-Indic and Persian digits. A national number with a leading `0` needs `defaultCountryCode`. Countries are never guessed. The result must be 8 to 15 digits, or `MessageInputError` is thrown.
+- `normalizeArabic(text)` removes diacritics and tatweel, folds alef, yeh and teh marbuta variants, converts Arabic-Indic and Persian digits to 0-9, lower-cases Latin letters and turns punctuation into spaces.
+- `matchKeywords(text, rules)` and `createKeywordRouter(rules)` normalize both sides and return the first matching rule. A rule matches whole words by default, so a keyword never matches inside another word. `match: 'exact'` and `'prefix'` are also available. waseel ships no keyword lists.
+
+## Errors
+
+| Error | When |
+| --- | --- |
+| `MessageInputError` | A message breaks a documented limit, or a phone number is invalid. `issues` lists every problem. Nothing was sent. |
+| `ConfigurationError` | A client or webhook helper was given a missing or blank option, such as an empty token, secret or verify token. |
+| `WhatsAppApiError` | The Graph API answered with an error, or could not be reached. `status` is the HTTP status, or `0` for a network error or timeout. `code`, `subcode` and `fbtraceId` come from Meta's error object, and `body` holds the answer. |
+| `WebhookVerificationError` | The signature or verify token is missing or wrong, or the payload is not a WhatsApp webhook. |
+
+All extend `WaseelError`. waseel never returns a fake result: when something is missing it throws.
+
+## Security
+
+- The webhook check fails closed: a blank app secret or verify token throws `ConfigurationError`, and a missing, malformed or wrong signature is rejected.
+- Verify the signature on the raw body, then parse that same body. Never parse and re-serialize first.
+- The access token is sent only to the Graph API host, or the `baseUrl` you set. Redirects are not followed. Never log the token, and do not log `WhatsAppApiError.body` blindly, since it can contain phone numbers.
+- Webhooks can arrive more than once. Deduplicate by message id before you act.
+- Keep the access token and app secret on your server. See [SECURITY.md](SECURITY.md) to report a vulnerability.
+
+## Limits
+
+- Not yet tested against a live WhatsApp Business account. The requests and webhook checks follow Meta's public documentation, and the tests use mock responses and payloads shaped like the documented examples. Expect differences until someone runs it against a real account, and please report them.
+- No media upload or download (you can send media by id or link, but waseel does not fetch media from an incoming message), no template management, no Flows, no catalog or commerce messages.
+- The Graph API version is a default that you can override. Meta retires old versions over time.
+- Not on npm yet.
+
+## Contributing
+
+See [CONTRIBUTING.md](CONTRIBUTING.md).
+
+## License
+
+MIT. See [LICENSE](LICENSE).

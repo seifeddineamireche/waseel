@@ -1,0 +1,51 @@
+name: Bug report
+description: waseel sent a wrong request, parsed a webhook wrongly, or behaved unexpectedly
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Never paste an access token, an app secret, a verify token or real customer data (phone numbers, message text). Replace them with `***`. To report a security problem, use the private advisory form instead of this issue.
+  - type: dropdown
+    id: area
+    attributes:
+      label: Area
+      options:
+        - Sending messages (client)
+        - Webhook verification or parsing
+        - Phone number normalization
+        - Arabic keyword matching
+        - Service window
+        - Documentation
+    validations:
+      required: true
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened
+      description: What did you expect, and what did waseel do instead?
+    validations:
+      required: true
+  - type: textarea
+    id: repro
+    attributes:
+      label: Code
+      description: The smallest code that shows the problem, with secrets removed.
+      render: ts
+    validations:
+      required: true
+  - type: textarea
+    id: output
+    attributes:
+      label: Error or output
+      description: The error message, or the Graph API answer if it is involved.
+      render: shell
+  - type: input
+    id: version
+    attributes:
+      label: waseel version or commit
+  - type: input
+    id: node
+    attributes:
+      label: Node.js version and operating system
+      placeholder: "for example Node 22.4, Windows 11"

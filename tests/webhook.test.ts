@@ -1,0 +1,650 @@
+import assert from 'node:assert/strict';
+import { createHmac } from 'node:crypto';
+import { test } from 'node:test';
+import { ConfigurationError, WebhookVerificationError } from '../src/errors.js';
+import {
+  parseWebhook,
+  verifySignature,
+  verifySubscription,
+  verifyWebhook,
+  type IncomingMessage,
+  type WebhookEvents
+} from '../src/webhook.js';
+
+const SECRET = 'app-secret-for-tests';
+const WABA_ID = '102290129340398';
+const PHONE_ID = '106540352242922';
+const DISPLAY = '15550783881';
+const USER = '16315551181';
+
+// Documented formula: "sha256=" + hex(HMAC-SHA256(rawBody, appSecret)).
+// https://developers.facebook.com/docs/graph-api/webhooks/getting-started
+function sign(body: string | Uint8Array, secret = SECRET): string {
+  return `sha256=${createHmac('sha256', secret).update(body).digest('hex')}`;
+}
+
+// Envelope shaped like https://developers.facebook.com/documentation/business-messaging/whatsapp/webhooks/reference/messages.md
+function envelope(value: Record<string, unknown>): Record<string, unknown> {
+  return {
+    object: 'whatsapp_business_account',
+    entry: [
+      {
+        id: WABA_ID,
+        changes: [
+          {
+            field: 'messages',
+            value: { messaging_product: 'whatsapp', metadata: { display_phone_number: DISPLAY, phone_number_id: PHONE_ID }, ...value }
+          }
+        ]
+      }
+    ]
+  };
+}
+
+function incoming(message: Record<string, unknown>): Record<string, unknown> {
+  return envelope({
+    contacts: [{ profile: { name: 'Sheena Nelson' }, wa_id: USER }],
+    messages: [{ from: USER, id: 'wamid.ABGGFlA5Fpa', timestamp: '1504902988', ...message }]
+  });
+}
+
+function status(value: Record<string, unknown>): Record<string, unknown> {
+  return envelope({
+    statuses: [{ id: 'wamid.OUT1', recipient_id: USER, timestamp: '1750000000', ...value }]
+  });
+}
+
+function only(events: WebhookEvents): IncomingMessage {
+  assert.equal(events.messages.length, 1);
+  const m = events.messages[0];
+  assert.ok(m);
+  return m;
+}
+
+function pick<T extends IncomingMessage['type']>(m: IncomingMessage, type: T): Extract<IncomingMessage, { type: T }> {
+  assert.equal(m.type, type);
+  return m as Extract<IncomingMessage, { type: T }>;
+}
+
+// ---- verifySubscription ---------------------------------------------------------------------
+
+test('verifySubscription returns the challenge', () => {
+  const q = { 'hub.mode': 'subscribe', 'hub.verify_token': 'my-token', 'hub.challenge': '1158201444' };
+  assert.equal(verifySubscription(q, 'my-token'), '1158201444');
+});
+
+test('verifySubscription accepts the PHP-style underscore names and array values', () => {
+  const q = { hub_mode: ['subscribe'], hub_verify_token: ['my-token'], hub_challenge: ['42'] };
+  assert.equal(verifySubscription(q, 'my-token'), '42');
+});
+
+test('verifySubscription rejects a wrong token', () => {
+  const q = { 'hub.mode': 'subscribe', 'hub.verify_token': 'other', 'hub.challenge': '1' };
+  assert.throws(() => verifySubscription(q, 'my-token'), WebhookVerificationError);
+});
+
+test('verifySubscription rejects a wrong or missing mode', () => {
+  assert.throws(
+    () => verifySubscription({ 'hub.mode': 'unsubscribe', 'hub.verify_token': 'my-token', 'hub.challenge': '1' }, 'my-token'),
+    WebhookVerificationError
+  );
+  assert.throws(
+    () => verifySubscription({ 'hub.verify_token': 'my-token', 'hub.challenge': '1' }, 'my-token'),
+    WebhookVerificationError
+  );
+});
+
+test('verifySubscription rejects a missing token and a missing challenge', () => {
+  assert.throws(() => verifySubscription({ 'hub.mode': 'subscribe', 'hub.challenge': '1' }, 'my-token'), WebhookVerificationError);
+  assert.throws(
+    () => verifySubscription({ 'hub.mode': 'subscribe', 'hub.verify_token': 'my-token' }, 'my-token'),
+    WebhookVerificationError
+  );
+});
+
+test('verifySubscription fails closed on a blank verify token', () => {
+  const q = { 'hub.mode': 'subscribe', 'hub.verify_token': '', 'hub.challenge': '1' };
+  assert.throws(() => verifySubscription(q, ''), ConfigurationError);
+  assert.throws(() => verifySubscription(q, '   '), ConfigurationError);
+});
+
+// ---- verifySignature ------------------------------------------------------------------------
+
+test('verifySignature accepts a correct signature over a string body', () => {
+  const body = JSON.stringify(incoming({ type: 'text', text: { body: 'hi' } }));
+  assert.equal(verifySignature(body, sign(body), SECRET), true);
+});
+
+test('verifySignature accepts a correct signature over bytes, including non-ASCII text', () => {
+  const body = JSON.stringify(incoming({ type: 'text', text: { body: 'مرحبا \u00e9\u{1F600}' } }));
+  const bytes = new TextEncoder().encode(body);
+  assert.equal(verifySignature(bytes, sign(bytes), SECRET), true);
+  assert.equal(verifySignature(body, sign(bytes), SECRET), true);
+});
+
+test('verifySignature rejects a tampered body', () => {
+  const body = '{"a":1}';
+  assert.equal(verifySignature('{"a":2}', sign(body), SECRET), false);
+});
+
+test('verifySignature rejects a wrong secret', () => {
+  const body = '{"a":1}';
+  assert.equal(verifySignature(body, sign(body, 'another-secret'), SECRET), false);
+});
+
+test('verifySignature returns false for a missing or malformed header', () => {
+  const body = '{"a":1}';
+  const hex = sign(body).slice('sha256='.length);
+  assert.equal(verifySignature(body, undefined, SECRET), false);
+  assert.equal(verifySignature(body, '', SECRET), false);
+  assert.equal(verifySignature(body, hex, SECRET), false);
+  assert.equal(verifySignature(body, `sha1=${hex}`, SECRET), false);
+  assert.equal(verifySignature(body, `sha256=${hex.slice(2)}`, SECRET), false);
+  assert.equal(verifySignature(body, `sha256=${hex}00`, SECRET), false);
+  assert.equal(verifySignature(body, `sha256=${'z'.repeat(64)}`, SECRET), false);
+});
+
+test('verifySignature accepts uppercase hex (decision: the docs do not state the case)', () => {
+  const body = '{"a":1}';
+  const hex = sign(body).slice('sha256='.length).toUpperCase();
+  assert.equal(verifySignature(body, `sha256=${hex}`, SECRET), true);
+});
+
+test('verifySignature throws on a blank app secret and never returns true', () => {
+  const body = '{"a":1}';
+  assert.throws(() => verifySignature(body, sign(body, ''), ''), ConfigurationError);
+  assert.throws(() => verifySignature(body, sign(body, ' '), ' '), ConfigurationError);
+});
+
+// ---- verifyWebhook --------------------------------------------------------------------------
+
+test('verifyWebhook verifies the raw body and parses it', () => {
+  const body = JSON.stringify(incoming({ type: 'text', text: { body: 'Hello' } }));
+  const events = verifyWebhook({ body, headers: { 'X-Hub-Signature-256': sign(body) } }, SECRET);
+  assert.equal(pick(only(events), 'text').body, 'Hello');
+});
+
+test('verifyWebhook finds the header whatever its case, also as an array', () => {
+  const body = JSON.stringify(incoming({ type: 'text', text: { body: 'Hello' } }));
+  const events = verifyWebhook({ body: Buffer.from(body), headers: { 'x-hub-signature-256': [sign(body)] } }, SECRET);
+  assert.equal(events.messages.length, 1);
+});
+
+test('verifyWebhook signs the raw bytes, not a re-serialized body', () => {
+  const body = '{ "object" : "whatsapp_business_account",   "entry": [] }';
+  const events = verifyWebhook({ body, headers: { 'x-hub-signature-256': sign(body) } }, SECRET);
+  assert.deepEqual(events.messages, []);
+  assert.throws(
+    () => verifyWebhook({ body, headers: { 'x-hub-signature-256': sign(JSON.stringify(JSON.parse(body))) } }, SECRET),
+    WebhookVerificationError
+  );
+});
+
+test('verifyWebhook rejects a bad or missing signature before parsing', () => {
+  const body = JSON.stringify(incoming({ type: 'text', text: { body: 'Hello' } }));
+  assert.throws(() => verifyWebhook({ body, headers: {} }, SECRET), WebhookVerificationError);
+  assert.throws(
+    () => verifyWebhook({ body: body + ' ', headers: { 'x-hub-signature-256': sign(body) } }, SECRET),
+    WebhookVerificationError
+  );
+});
+
+test('verifyWebhook rejects a signed body that is not JSON', () => {
+  const body = 'not json';
+  assert.throws(
+    () => verifyWebhook({ body, headers: { 'x-hub-signature-256': sign(body) } }, SECRET),
+    WebhookVerificationError
+  );
+});
+
+test('verifyWebhook throws ConfigurationError on a blank secret', () => {
+  assert.throws(() => verifyWebhook({ body: '{}', headers: {} }, ''), ConfigurationError);
+});
+
+// ---- parseWebhook: envelope -----------------------------------------------------------------
+
+test('parseWebhook rejects an object that is not whatsapp_business_account', () => {
+  assert.throws(() => parseWebhook({ object: 'page', entry: [] }), WebhookVerificationError);
+  assert.throws(() => parseWebhook(null), WebhookVerificationError);
+  assert.throws(() => parseWebhook('text'), WebhookVerificationError);
+  assert.throws(() => parseWebhook([]), WebhookVerificationError);
+});
+
+test('parseWebhook reports malformed entries instead of throwing', () => {
+  const events = parseWebhook({
+    object: 'whatsapp_business_account',
+    entry: [null, 'x', { id: WABA_ID }, { id: WABA_ID, changes: [7, { field: 'messages' }] }]
+  });
+  assert.deepEqual(events.messages, []);
+  assert.deepEqual(
+    events.skipped.map((s) => s.path),
+    ['entry[0]', 'entry[1]', 'entry[2].changes', 'entry[3].changes[0]', 'entry[3].changes[1].value']
+  );
+});
+
+test('parseWebhook reports an entry that is not an array', () => {
+  const events = parseWebhook({ object: 'whatsapp_business_account', entry: {} });
+  assert.deepEqual(events.skipped, [{ path: 'entry', reason: 'entry is not an array' }]);
+});
+
+test('parseWebhook ignores other fields', () => {
+  const events = parseWebhook({
+    object: 'whatsapp_business_account',
+    entry: [{ id: WABA_ID, changes: [{ field: 'account_update', value: { event: 'VERIFIED_ACCOUNT' } }] }]
+  });
+  assert.deepEqual(events, { messages: [], statuses: [], errors: [], skipped: [] });
+});
+
+test('parseWebhook skips a message without id or with a bad timestamp, and keeps the rest', () => {
+  const payload = envelope({
+    messages: [
+      { from: USER, timestamp: '1504902988', type: 'text', text: { body: 'no id' } },
+      { from: USER, id: 'wamid.B', timestamp: 'soon', type: 'text', text: { body: 'bad time' } },
+      { from: USER, id: 'wamid.C', timestamp: 1504902988, type: 'text', text: { body: 'ok' } },
+      42
+    ]
+  });
+  const events = parseWebhook(payload);
+  assert.equal(events.messages.length, 1);
+  assert.equal(pick(only(events), 'text').body, 'ok');
+  assert.equal(events.skipped.length, 3);
+});
+
+test('parseWebhook does not read from the prototype chain or pollute it', () => {
+  const body = '{"object":"whatsapp_business_account","__proto__":{"polluted":true},"entry":[{"changes":[{"field":"messages","value":{"__proto__":{"messages":[{"id":"x"}]},"metadata":{"__proto__":{"phone_number_id":"evil"}}}}]}]}';
+  const events = parseWebhook(JSON.parse(body));
+  assert.deepEqual(events.messages, []);
+  assert.equal(({} as Record<string, unknown>)['polluted'], undefined);
+});
+
+// ---- parseWebhook: messages -----------------------------------------------------------------
+
+test('text message: common fields, contact name and timestamp', () => {
+  const m = pick(only(parseWebhook(incoming({ type: 'text', text: { body: 'Does it come in another color?' } }))), 'text');
+  assert.equal(m.body, 'Does it come in another color?');
+  assert.equal(m.id, 'wamid.ABGGFlA5Fpa');
+  assert.equal(m.from, USER);
+  assert.equal(m.contactName, 'Sheena Nelson');
+  assert.equal(m.phoneNumberId, PHONE_ID);
+  assert.equal(m.displayPhoneNumber, DISPLAY);
+  assert.equal(m.timestamp.toISOString(), new Date(1504902988 * 1000).toISOString());
+  assert.equal(m.replyTo, undefined);
+});
+
+test('text message with a body that is not a string becomes unsupported', () => {
+  const m = pick(only(parseWebhook(incoming({ type: 'text', text: { body: 5 } }))), 'unsupported');
+  assert.equal(m.originalType, 'text');
+});
+
+test('image message', () => {
+  const m = pick(
+    only(
+      parseWebhook(
+        incoming({
+          type: 'image',
+          image: { caption: 'Taj Mahal', mime_type: 'image/jpeg', sha256: 'abc123=', id: '1003383421387256' }
+        })
+      )
+    ),
+    'image'
+  );
+  assert.equal(m.mediaId, '1003383421387256');
+  assert.equal(m.mimeType, 'image/jpeg');
+  assert.equal(m.sha256, 'abc123=');
+  assert.equal(m.caption, 'Taj Mahal');
+  assert.equal(m.url, undefined);
+});
+
+test('video, audio, document and sticker messages', () => {
+  const video = pick(
+    only(parseWebhook(incoming({ type: 'video', video: { caption: 'Timelapse', mime_type: 'video/mp4', sha256: 's', id: 'v1' } }))),
+    'video'
+  );
+  assert.equal(video.caption, 'Timelapse');
+  const audio = pick(
+    only(parseWebhook(incoming({ type: 'audio', audio: { mime_type: 'audio/ogg; codecs=opus', sha256: 's', id: 'a1', voice: true } }))),
+    'audio'
+  );
+  assert.equal(audio.voice, true);
+  assert.equal(audio.mimeType, 'audio/ogg; codecs=opus');
+  const doc = pick(
+    only(
+      parseWebhook(
+        incoming({
+          type: 'document',
+          document: { caption: 'my receipt', filename: 'receipt.pdf', mime_type: 'application/pdf', sha256: 's', id: 'd1' }
+        })
+      )
+    ),
+    'document'
+  );
+  assert.equal(doc.filename, 'receipt.pdf');
+  assert.equal(doc.caption, 'my receipt');
+  const sticker = pick(
+    only(parseWebhook(incoming({ type: 'sticker', sticker: { mime_type: 'image/webp', sha256: 's', id: 's1', animated: true } }))),
+    'sticker'
+  );
+  assert.equal(sticker.animated, true);
+});
+
+test('media message without an id becomes unsupported with the raw object', () => {
+  const m = pick(only(parseWebhook(incoming({ type: 'image', image: { mime_type: 'image/jpeg' } }))), 'unsupported');
+  assert.equal(m.originalType, 'image');
+  assert.equal((m.raw as { type: string }).type, 'image');
+});
+
+test('interactive button_reply', () => {
+  const m = pick(
+    only(
+      parseWebhook(
+        incoming({
+          context: { from: DISPLAY, id: 'wamid.SENT1' },
+          type: 'interactive',
+          interactive: { type: 'button_reply', button_reply: { id: 'cancel-button', title: 'Cancel' } }
+        })
+      )
+    ),
+    'interactive'
+  );
+  assert.equal(m.replyType, 'button_reply');
+  assert.deepEqual(m.reply, { id: 'cancel-button', title: 'Cancel', description: undefined });
+  assert.equal(m.replyTo, 'wamid.SENT1');
+});
+
+test('interactive list_reply with description', () => {
+  const m = pick(
+    only(
+      parseWebhook(
+        incoming({
+          type: 'interactive',
+          interactive: {
+            type: 'list_reply',
+            list_reply: { id: 'priority_express', title: 'Priority Mail Express', description: 'Next Day to 2 Days' }
+          }
+        })
+      )
+    ),
+    'interactive'
+  );
+  assert.equal(m.replyType, 'list_reply');
+  assert.equal(m.reply.description, 'Next Day to 2 Days');
+});
+
+test('interactive of another kind stays unsupported', () => {
+  const m = pick(
+    only(parseWebhook(incoming({ type: 'interactive', interactive: { type: 'product', product: { retailer_id: 'x' } } }))),
+    'unsupported'
+  );
+  assert.equal(m.originalType, 'product');
+});
+
+test('template quick-reply button', () => {
+  const m = pick(
+    only(
+      parseWebhook(
+        incoming({ context: { from: DISPLAY, id: 'wamid.TPL' }, type: 'button', button: { payload: 'Unsubscribe', text: 'Unsubscribe' } })
+      )
+    ),
+    'button'
+  );
+  assert.equal(m.payload, 'Unsubscribe');
+  assert.equal(m.text, 'Unsubscribe');
+  assert.equal(m.replyTo, 'wamid.TPL');
+});
+
+test('reaction, and a removed reaction without an emoji', () => {
+  const added = pick(
+    only(parseWebhook(incoming({ type: 'reaction', reaction: { message_id: 'wamid.OUT1', emoji: '\u{1F44D}' } }))),
+    'reaction'
+  );
+  assert.equal(added.messageId, 'wamid.OUT1');
+  assert.equal(added.emoji, '\u{1F44D}');
+  const removed = pick(only(parseWebhook(incoming({ type: 'reaction', reaction: { message_id: 'wamid.OUT1' } }))), 'reaction');
+  assert.equal(removed.emoji, undefined);
+});
+
+test('location message', () => {
+  const m = pick(
+    only(
+      parseWebhook(
+        incoming({
+          type: 'location',
+          location: { address: '1 Hacker Way, Menlo Park', latitude: 37.4847, longitude: -122.1477, name: 'Coffee shop' }
+        })
+      )
+    ),
+    'location'
+  );
+  assert.equal(m.latitude, 37.4847);
+  assert.equal(m.longitude, -122.1477);
+  assert.equal(m.name, 'Coffee shop');
+  assert.equal(m.url, undefined);
+});
+
+test('location with string coordinates becomes unsupported instead of crashing', () => {
+  const m = pick(
+    only(parseWebhook(incoming({ type: 'location', location: { latitude: '37.4', longitude: '-122.1' } }))),
+    'unsupported'
+  );
+  assert.equal(m.originalType, 'location');
+});
+
+test('contacts message', () => {
+  const m = pick(
+    only(
+      parseWebhook(
+        incoming({
+          type: 'contacts',
+          contacts: [
+            {
+              name: { formatted_name: 'Barbara J Johnson', first_name: 'Barbara', last_name: 'Johnson' },
+              org: { company: 'Acme' },
+              phones: [{ phone: '+1 (650) 555-1234', wa_id: '16505551234', type: 'MOBILE' }],
+              emails: [{ email: 'b@example.com', type: 'WORK' }]
+            },
+            'junk'
+          ]
+        })
+      )
+    ),
+    'contacts'
+  );
+  assert.equal(m.contacts.length, 1);
+  assert.equal(m.contacts[0]?.formattedName, 'Barbara J Johnson');
+  assert.equal(m.contacts[0]?.company, 'Acme');
+  assert.deepEqual(m.contacts[0]?.phones, [{ phone: '+1 (650) 555-1234', waId: '16505551234', type: 'MOBILE' }]);
+});
+
+test('order message', () => {
+  const m = pick(
+    only(
+      parseWebhook(
+        incoming({
+          type: 'order',
+          order: {
+            catalog_id: '1234',
+            text: 'Two please',
+            product_items: [
+              { product_retailer_id: 'di9ozbzfi4', quantity: 2, item_price: 30, currency: 'USD' },
+              { product_retailer_id: 'nqryix03ez', quantity: 1, item_price: 25, currency: 'USD' }
+            ]
+          }
+        })
+      )
+    ),
+    'order'
+  );
+  assert.equal(m.catalogId, '1234');
+  assert.equal(m.items.length, 2);
+  assert.equal(m.items[0]?.quantity, 2);
+  assert.equal(m.items[1]?.itemPrice, 25);
+});
+
+test('system message for a changed number', () => {
+  const m = pick(
+    only(
+      parseWebhook(
+        envelope({
+          messages: [
+            {
+              from: USER,
+              id: 'wamid.SYS',
+              timestamp: '1504902988',
+              type: 'system',
+              system: { body: 'User A changed from 16315551181 to 16315551182', wa_id: '16315551182', type: 'user_changed_number' }
+            }
+          ]
+        })
+      )
+    ),
+    'system'
+  );
+  assert.equal(m.systemType, 'user_changed_number');
+  assert.equal(m.newWaId, '16315551182');
+  assert.equal(m.contactName, undefined);
+});
+
+test('unsupported message type keeps its errors', () => {
+  const m = pick(
+    only(
+      parseWebhook(
+        incoming({
+          type: 'unsupported',
+          errors: [
+            {
+              code: 131051,
+              title: 'Message type unknown',
+              message: 'Message type unknown',
+              error_data: { details: 'Message type is not currently supported' }
+            }
+          ],
+          unsupported: { type: 'edit' }
+        })
+      )
+    ),
+    'unsupported'
+  );
+  assert.equal(m.originalType, 'edit');
+  assert.equal(m.errors[0]?.code, 131051);
+  assert.equal(m.errors[0]?.details, 'Message type is not currently supported');
+});
+
+test('an unknown message type never throws', () => {
+  const m = pick(only(parseWebhook(incoming({ type: 'brand_new_type', brand_new_type: { a: 1 } }))), 'unsupported');
+  assert.equal(m.originalType, 'brand_new_type');
+  const none = pick(only(parseWebhook(incoming({ id: 'wamid.X' }))), 'unsupported');
+  assert.equal(none.originalType, undefined);
+});
+
+test('a message from a user without a phone number keeps userId and matches the contact by user id', () => {
+  const payload = envelope({
+    contacts: [{ profile: { name: 'Pablo', username: '@pablo' }, user_id: 'US.13491208655302741918' }],
+    messages: [
+      { from_user_id: 'US.13491208655302741918', id: 'wamid.U', timestamp: '1504902988', type: 'text', text: { body: 'hola' } }
+    ]
+  });
+  const m = pick(only(parseWebhook(payload)), 'text');
+  assert.equal(m.from, undefined);
+  assert.equal(m.userId, 'US.13491208655302741918');
+  assert.equal(m.contactName, 'Pablo');
+});
+
+// ---- parseWebhook: statuses and errors ------------------------------------------------------
+
+test('status sent with conversation and pricing', () => {
+  const events = parseWebhook(
+    status({
+      status: 'sent',
+      conversation: { id: 'CONV1', expiration_timestamp: '1750086400', origin: { type: 'marketing' } },
+      pricing: { billable: true, pricing_model: 'PMP', category: 'marketing' }
+    })
+  );
+  assert.equal(events.statuses.length, 1);
+  const s = events.statuses[0];
+  assert.ok(s);
+  assert.equal(s.status, 'sent');
+  assert.equal(s.id, 'wamid.OUT1');
+  assert.equal(s.recipientId, USER);
+  assert.equal(s.timestamp.getTime(), 1750000000 * 1000);
+  assert.equal(s.conversation?.originType, 'marketing');
+  assert.equal(s.conversation?.expiresAt?.getTime(), 1750086400 * 1000);
+  assert.deepEqual(s.pricing, { billable: true, pricingModel: 'PMP', type: undefined, category: 'marketing' });
+  assert.equal(s.errors, undefined);
+});
+
+test('status delivered and read', () => {
+  for (const name of ['delivered', 'read']) {
+    const events = parseWebhook(
+      status({
+        status: name,
+        conversation: { id: 'CONV1', origin: { type: 'service' } },
+        pricing: { billable: false, pricing_model: 'PMP', type: 'free_customer_service', category: 'service' }
+      })
+    );
+    assert.equal(events.statuses[0]?.status, name);
+    assert.equal(events.statuses[0]?.pricing?.type, 'free_customer_service');
+    assert.equal(events.statuses[0]?.conversation?.expiresAt, undefined);
+  }
+});
+
+test('status failed with errors', () => {
+  const events = parseWebhook(
+    status({
+      status: 'failed',
+      errors: [
+        {
+          code: 131049,
+          title: 'This message was not delivered to maintain healthy ecosystem engagement.',
+          message: 'This message was not delivered to maintain healthy ecosystem engagement.',
+          error_data: { details: 'Message not delivered.' },
+          href: 'https://developers.facebook.com/docs/whatsapp/cloud-api/support/error-codes/'
+        }
+      ]
+    })
+  );
+  const s = events.statuses[0];
+  assert.ok(s);
+  assert.equal(s.status, 'failed');
+  assert.equal(s.errors?.[0]?.code, 131049);
+  assert.equal(s.errors?.[0]?.details, 'Message not delivered.');
+  assert.equal(s.conversation, undefined);
+});
+
+test('an unknown status string is kept as received, and callback data is read', () => {
+  const events = parseWebhook(status({ status: 'played', biz_opaque_callback_data: 'order-7' }));
+  assert.equal(events.statuses[0]?.status, 'played');
+  assert.equal(events.statuses[0]?.callbackData, 'order-7');
+});
+
+test('a malformed status is skipped', () => {
+  const events = parseWebhook(envelope({ statuses: [{ id: 'x', status: 5, timestamp: '1' }, { status: 'sent', timestamp: '1' }, null] }));
+  assert.deepEqual(events.statuses, []);
+  assert.equal(events.skipped.length, 3);
+});
+
+test('value.errors are returned as error events', () => {
+  const events = parseWebhook(
+    envelope({
+      errors: [
+        {
+          code: 130429,
+          title: 'Rate limit hit',
+          message: 'Rate limit hit',
+          error_data: { details: 'Cloud API message throughput has been reached.' },
+          href: 'https://developers.facebook.com/docs/whatsapp/cloud-api/support/error-codes/'
+        }
+      ]
+    })
+  );
+  assert.equal(events.errors.length, 1);
+  assert.equal(events.errors[0]?.code, 130429);
+  assert.equal(events.errors[0]?.phoneNumberId, PHONE_ID);
+});
+
+test('one payload with several entries, changes, messages and statuses', () => {
+  const one = incoming({ type: 'text', text: { body: 'a' } }) as { entry: unknown[] };
+  const two = status({ status: 'sent' }) as { entry: unknown[] };
+  const events = parseWebhook({ object: 'whatsapp_business_account', entry: [...one.entry, ...two.entry] });
+  assert.equal(events.messages.length, 1);
+  assert.equal(events.statuses.length, 1);
+});

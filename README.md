@@ -79,7 +79,7 @@ const client = new WhatsAppClient({
 const route = createKeywordRouter([
   { id: 'hours', keywords: ['ساعات العمل', 'متى تفتحون'] },
   { id: 'price', keywords: ['السعر', 'الأسعار'], attachedLetters: true }, // also "والسعر" and "للسعر"
-  { id: 'how-much', keywords: ['كم', 'بكم'] }
+  { id: 'how-much', keywords: ['كم', 'بكم'], match: 'prefix' } // not in "مرحبا بكم"
 ]);
 
 const MAX_BODY_BYTES = 4 * 1024 * 1024; // Meta's webhooks can be up to 3 MB
@@ -204,9 +204,9 @@ Meta only allows free-form (non-template) messages within 24 hours of the custom
   - A national number with a leading `0` needs `defaultCountryCode`.
   - A national number typed without its `0`, such as `550123456`, looks like an international one. To accept it, say how long your national numbers are: `{ defaultCountryCode: '213', nationalNumberLength: 9 }`. Do the same where national numbers never have a `0` (Tunisia, Qatar, Kuwait, Bahrain, Oman, Spain) or are dialled with an `8` in front (Russia, Kazakhstan, Belarus, Turkmenistan).
   - A `0` left after the country code, as in `+213 0550123456`, is dropped where it is only dialled inside the country, and kept where it is part of the number (Italian landlines, Côte d'Ivoire).
-- `normalizeArabic(text)` removes diacritics and tatweel, folds alef, yeh and teh marbuta variants and the Persian ی and ک, converts Arabic-Indic and Persian digits to 0-9, lower-cases Latin letters and turns punctuation into spaces.
+- `normalizeArabic(text)` removes diacritics, tatweel and emoji, folds alef, yeh and teh marbuta variants and the Persian ی and ک, converts Arabic-Indic and Persian digits to 0-9, lower-cases Latin letters and turns punctuation into spaces.
 - `matchKeywords(text, rules)` and `createKeywordRouter(rules)` normalize both sides and return the first matching rule. A rule matches whole words by default, so a keyword never matches inside another word. `match: 'exact'` and `'prefix'` are also available. waseel ships no keyword lists.
-- Arabic writes some letters attached to the next word, so "والسعر" and "للسعر" do not match the keyword "السعر". Set `attachedLetters: true` on a rule to match it after و, ف, ب, ل and ال as well. Leave it off for very short keywords and list the forms yourself: with it, "كم" also matches "مرحبا بكم".
+- Arabic writes some letters attached to the next word, so "والسعر" and "للسعر" do not match the keyword "السعر". Set `attachedLetters: true` on a rule to match it after و, ف, ب, ل and ال as well. It cannot tell an attached letter from the first letter of another word: "كرة" (ball) also matches "بكرة" (tomorrow). So use it only for a keyword that does not become another word that way, and list the forms yourself for the others. For a short question word such as "كم", `match: 'prefix'` keeps greetings like "مرحبا بكم" out.
 
 ## Errors
 

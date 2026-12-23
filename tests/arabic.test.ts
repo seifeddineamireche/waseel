@@ -49,6 +49,30 @@ test('normalizeArabic: zero-width characters do not split words', () => {
   assert.equal(normalizeArabic('سع\u200Bر'), 'سعر');
 });
 
+test('normalizeArabic: an emoji leaves nothing behind, and 1️⃣ becomes 1', () => {
+  for (const emoji of ['❤️', '☺️', '✔️', '🤷‍♂️', '👍🏽', '🇩🇿', '#️⃣', '😊']) {
+    assert.equal(normalizeArabic(emoji), '', emoji);
+    assert.equal(normalizeArabic(`شكرا ${emoji}`), 'شكرا', emoji);
+  }
+  assert.equal(normalizeArabic('1️⃣ ٢️⃣'), '1 2');
+  const route = createKeywordRouter([
+    { id: 'yes', keywords: ['نعم'], match: 'exact' },
+    { id: 'first', keywords: ['1'] }
+  ]);
+  assert.equal(route('نعم ❤️')?.rule.id, 'yes');
+  assert.equal(route('1️⃣')?.rule.id, 'first');
+  // A keyword that is only such an emoji would match every message with another one.
+  assert.throws(() => createKeywordRouter([{ id: 'heart', keywords: ['❤️'] }]), ConfigurationError);
+});
+
+test('normalizeArabic: Quranic marks, isolated diacritics and accents without a letter', () => {
+  assert.equal(normalizeArabic('ٱلرَّحۡمَٰنِ'), 'الرحمن');
+  assert.equal(normalizeArabic('لَهُۥ مُحَمَّدٌ ؐ'), 'له محمد');
+  assert.equal(normalizeArabic('مرحبﹰا'), 'مرحبا');
+  assert.equal(normalizeArabic('l´adresse merci´'), 'l adresse merci');
+  assert.equal(normalizeArabic('Café'), 'café', 'accents that belong to a letter stay');
+});
+
 test("word mode: 'سعر' matches the whole word", () => {
   const hit = matchKeywords('كم سعر المنتج؟', [{ id: 'price', keywords: ['سعر'] }]);
   assert.equal(hit?.rule.id, 'price');
@@ -208,6 +232,16 @@ test('attachedLetters: ل before a word that starts with ل', () => {
   assert.equal(matchKeywords('وللبن', ATTACHED('اللبن'))?.rule.id, 'k');
   assert.equal(matchKeywords('للبن', ATTACHED('لبن'))?.rule.id, 'k');
   assert.equal(matchKeywords('الحمد لله', ATTACHED('الله'))?.rule.id, 'k');
+});
+
+test('attachedLetters: أل, إل and آل at the start of a keyword are not the article', () => {
+  for (const [keyword, text] of [['آلة', 'الحمد لله'], ['آلي', 'للي'], ['ألعاب', 'للعاب'], ['ألم', 'للم']] as const) {
+    assert.equal(matchKeywords(text, ATTACHED(keyword)), undefined, keyword);
+    assert.equal(createKeywordRouter(ATTACHED(keyword))(text), undefined, keyword);
+  }
+  for (const text of ['آلة', 'للآلة', 'بآلة', 'والآلة', 'الالة']) {
+    assert.equal(matchKeywords(text, ATTACHED('آلة'))?.rule.id, 'k', text);
+  }
 });
 
 test('attachedLetters: in a phrase only the first word can carry them', () => {

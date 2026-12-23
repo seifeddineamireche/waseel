@@ -1,25 +1,32 @@
 import { ConfigurationError } from './errors.js';
 
-// Diacritics U+064B-U+065F (fathatan ... wavy hamza below) and superscript alef U+0670, plus tatweel U+0640.
-const MARKS_RX = /[\u064B-\u065F\u0670\u0640]/g;
-// Invisible characters that would otherwise split a word: soft hyphen, Arabic letter mark,
-// zero-width and direction marks, word joiner, BOM.
-const INVISIBLE_RX = /[\u00AD\u061C\u200B-\u200F\u202A-\u202E\u2060\u2066-\u2069\uFEFF]/g;
+// Diacritics in their isolated presentation forms, found in text copied from PDFs. NFKC would turn
+// each one into a space and a mark, and so split the word.
+const ISOLATED_MARKS_RX = /[\uFC5E-\uFC63\uFE70-\uFE7F]/g;
+// Every Arabic combining mark (diacritics and Quranic signs), tatweel U+0640, and the small waw and
+// yeh of Quranic text, U+06E5 and U+06E6.
+const MARKS_RX = /[\u0640\u06E5\u06E6]|(?=\p{Script_Extensions=Arabic})\p{M}/gu;
+// Characters that show nothing by themselves (soft hyphen, zero-width and direction marks, BOM, the
+// variation selector after an emoji such as ❤️) and the square drawn around the digit of 1️⃣.
+const INVISIBLE_RX = /\p{Default_Ignorable_Code_Point}|\u20E3/gu;
 const DIGIT_RX = /[\u0660-\u0669\u06F0-\u06F9]/g;
 // Everything that is not a letter, combining mark, number or whitespace.
 const PUNCT_RX = /[^\p{L}\p{M}\p{N}\s]/gu;
+// Marks with no letter before them, such as the accent typed as an apostrophe in "l´adresse".
+const STRAY_MARKS_RX = /(^|\s)\p{M}+/gu;
 
 /**
  * Normalizes text for keyword matching. Steps, in order:
  * 1. NFKC (also turns Arabic presentation forms into base letters).
- * 2. Removes invisible characters (soft hyphen, zero-width, direction marks, BOM).
- * 3. Removes diacritics U+064B-U+065F and U+0670, and tatweel U+0640.
+ * 2. Removes invisible characters (soft hyphen, zero-width and direction marks, BOM, the variation
+ *    selector of emoji) and the keycap of 1️⃣, which becomes 1.
+ * 3. Removes Arabic diacritics and Quranic marks, and tatweel U+0640.
  * 4. Folds alef variants أ إ آ ٱ to ا; ى to ي; ة to ه; ؤ to و; ئ to ي; and the Persian letters
  *    ی and ک, which some keyboards type in Arabic text, to ي and ك.
  * 5. Turns Arabic-Indic (U+0660-U+0669) and Persian (U+06F0-U+06F9) digits into 0-9.
  * 6. Lower-cases (Latin letters and any other cased script).
  * 7. Replaces every other character that is not a letter, mark, number or whitespace
- *    (including Arabic ، ؛ ؟) with a space.
+ *    (including Arabic ، ؛ ؟ and emoji) with a space.
  * 8. Collapses whitespace and trims.
  *
  * The folds are lossy on purpose: they make "مرحبًا", "مرحبا" and "مَرحَبا" equal, and "فاتورة" equal
@@ -27,6 +34,7 @@ const PUNCT_RX = /[^\p{L}\p{M}\p{N}\s]/gu;
  */
 export function normalizeArabic(text: string): string {
   return String(text ?? '')
+    .replace(ISOLATED_MARKS_RX, '')
     .normalize('NFKC')
     .replace(INVISIBLE_RX, '')
     .replace(MARKS_RX, '')
@@ -43,6 +51,7 @@ export function normalizeArabic(text: string): string {
     })
     .toLowerCase()
     .replace(PUNCT_RX, ' ')
+    .replace(STRAY_MARKS_RX, '$1')
     .replace(/\s+/g, ' ')
     .trim();
 }
@@ -68,8 +77,9 @@ export interface KeywordRule {
    * "السعر" also matches "والسعر", "بالسعر" and "للسعر", and "سعر" matches those and "بسعر" too. For a
    * phrase, the letters are allowed in front of its first word. Off by default.
    *
-   * Leave it off for very short keywords: "كم" would also match "بكم" and "لكم", which are in
-   * "مرحبا بكم" and "شكرا لكم". List the forms you want instead.
+   * It cannot tell an attached letter from the first letter of another word: "كرة" (ball) also
+   * matches "بكرة" (tomorrow), and "كم" matches "مرحبا بكم". So use it only for a keyword that does not
+   * become another word with و ف ب ل in front, and list the forms you want for the others.
    */
   attachedLetters?: boolean;
 }
@@ -86,10 +96,24 @@ const MODES: readonly string[] = ['word', 'exact', 'prefix'];
 const ATTACHED_RX = /^\u0648?\u0641?(?:\u0644\u0644|[\u0628\u0644]?(?:\u0627\u0644)?)$/;
 const ATTACHED_CONJUNCTION_RX = /^\u0648?\u0641?$/;
 
+/** A keyword, prepared once for matching. */
+interface PreparedKeyword {
+  raw: string;
+  normalized: string;
+  /** Starts with the article ال. In أل, إل and آل the alef belongs to the word, as in آلة. */
+  hasArticle: boolean;
+}
+
+function prepareKeyword(raw: string): PreparedKeyword {
+  const normalized = normalizeArabic(raw);
+  const startsWithHamza = /^\P{L}*[\u0622\u0623\u0625]/u.test(String(raw ?? '').normalize('NFKC'));
+  return { raw, normalized, hasArticle: normalized.startsWith('\u0627\u0644') && !startsWithHamza };
+}
+
 /** Whether `word` is `keyword`, alone or with attached letters in front (see KeywordRule.attachedLetters). */
-function isWordWithAttachedLetters(word: string, keyword: string): boolean {
+function isWordWithAttachedLetters(word: string, keyword: string, hasArticle: boolean): boolean {
   if (word.endsWith(keyword) && ATTACHED_RX.test(word.slice(0, word.length - keyword.length))) return true;
-  if (!keyword.startsWith('\u0627\u0644')) return false;
+  if (!hasArticle) return false;
   // A keyword with its article drops the ا after ل: للسعر. Before another ل one is dropped too: للبن, لله.
   const noun = keyword.slice(2);
   const joined = (noun.startsWith('\u0644') ? '\u0644' : '\u0644\u0644') + noun;
@@ -98,7 +122,8 @@ function isWordWithAttachedLetters(word: string, keyword: string): boolean {
 
 // Matching works on normalized strings split on single spaces, so the boundaries are spaces and
 // follow Unicode letters. No regex \b is used: it is ASCII-only and wrong for Arabic.
-function matchesNormalized(text: string, keyword: string, mode: KeywordMatchMode, attachedLetters: boolean): boolean {
+function matchesNormalized(text: string, prepared: PreparedKeyword, mode: KeywordMatchMode, attachedLetters: boolean): boolean {
+  const keyword = prepared.normalized;
   if (text === '' || keyword === '') return false;
   if (attachedLetters) {
     const words = text.split(' ');
@@ -106,7 +131,8 @@ function matchesNormalized(text: string, keyword: string, mode: KeywordMatchMode
     const lastStart = mode === 'word' ? words.length - rest.length - 1 : 0;
     if (mode === 'exact' && words.length !== rest.length + 1) return false;
     for (let i = 0; i <= lastStart; i++) {
-      if (isWordWithAttachedLetters(words[i] ?? '', first) && rest.every((word, j) => words[i + 1 + j] === word)) return true;
+      if (!isWordWithAttachedLetters(words[i] ?? '', first, prepared.hasArticle)) continue;
+      if (rest.every((word, j) => words[i + 1 + j] === word)) return true;
     }
     return false;
   }
@@ -132,7 +158,7 @@ export function matchKeywords(text: string, rules: KeywordRule[]): KeywordMatch 
     const mode = rule.match ?? 'word';
     const attachedLetters = rule.attachedLetters === true;
     for (const keyword of rule.keywords) {
-      if (matchesNormalized(normalized, normalizeArabic(keyword), mode, attachedLetters)) return { rule, keyword };
+      if (matchesNormalized(normalized, prepareKeyword(keyword), mode, attachedLetters)) return { rule, keyword };
     }
   }
   return undefined;
@@ -151,7 +177,7 @@ export function createKeywordRouter(rules: KeywordRule[]): (text: string) => Key
     rule: KeywordRule;
     mode: KeywordMatchMode;
     attachedLetters: boolean;
-    keywords: { raw: string; normalized: string }[];
+    keywords: PreparedKeyword[];
   }[] = [];
   if (!Array.isArray(rules)) throw new ConfigurationError('Invalid keyword rules: rules must be an array');
   for (const [index, rule] of rules.entries()) {
@@ -172,11 +198,9 @@ export function createKeywordRouter(rules: KeywordRule[]): (text: string) => Key
       problems.push(`${label}: keywords is empty`);
       continue;
     }
-    const keywords: { raw: string; normalized: string }[] = [];
-    for (const raw of rule.keywords) {
-      const normalized = normalizeArabic(raw);
+    const keywords = Array.from(rule.keywords, prepareKeyword);
+    for (const { raw, normalized } of keywords) {
       if (normalized === '') problems.push(`${label}: keyword "${String(raw)}" is empty after normalization`);
-      keywords.push({ raw, normalized });
     }
     compiled.push({ rule, mode, attachedLetters: rule.attachedLetters === true, keywords });
   }
@@ -188,7 +212,7 @@ export function createKeywordRouter(rules: KeywordRule[]): (text: string) => Key
     if (normalized === '') return undefined;
     for (const { rule, mode, attachedLetters, keywords } of compiled) {
       for (const keyword of keywords) {
-        if (matchesNormalized(normalized, keyword.normalized, mode, attachedLetters)) return { rule, keyword: keyword.raw };
+        if (matchesNormalized(normalized, keyword, mode, attachedLetters)) return { rule, keyword: keyword.raw };
       }
     }
     return undefined;

@@ -450,7 +450,7 @@ interface ValueContext {
   /** Contacts indexed once per value, so lookups stay linear on a large payload. */
   byWaId: Map<string, Rec>;
   byUserId: Map<string, Rec>;
-  /** The only contact, when the value has one contact and one message. */
+  /** The only contact, when the value has one contact and one message, and no status whose contact it could be. */
   onlyContact: Rec | undefined;
 }
 
@@ -461,7 +461,7 @@ function senderContact(from: string | undefined, userId: string | undefined, ctx
     (from !== undefined ? ctx.byWaId.get(from) : undefined);
   if (known || !ctx.onlyContact) return known;
   // `from` and `wa_id` may differ, as in the payload of Meta's get-started page, and that payload has no
-  // user ids. With one contact and one message there is no doubt, unless both have a user id.
+  // user ids. With one contact, one message and no status there is no doubt, unless both have a user id.
   const other = str(get(ctx.onlyContact, 'user_id'));
   return userId !== undefined && other !== undefined ? undefined : ctx.onlyContact;
 }
@@ -793,6 +793,7 @@ export function parseWebhook(payload: unknown): WebhookEvents {
       }
       const metadata = sub(value, 'metadata');
       const messages = get(value, 'messages');
+      const statuses = get(value, 'statuses');
       const contacts = recs(get(value, 'contacts'));
       const byWaId = new Map<string, Rec>();
       const byUserId = new Map<string, Rec>();
@@ -802,12 +803,13 @@ export function parseWebhook(payload: unknown): WebhookEvents {
         if (w !== undefined && !byWaId.has(w)) byWaId.set(w, c);
         if (u !== undefined && !byUserId.has(u)) byUserId.set(u, c);
       }
+      const isOnly = contacts.length === 1 && Array.isArray(messages) && messages.length === 1 && recs(statuses).length === 0;
       const ctx: ValueContext = {
         phoneNumberId: (metadata ? str(get(metadata, 'phone_number_id')) : undefined) ?? '',
         displayPhoneNumber: (metadata ? str(get(metadata, 'display_phone_number')) : undefined) ?? '',
         byWaId,
         byUserId,
-        onlyContact: contacts.length === 1 && Array.isArray(messages) && messages.length === 1 ? contacts[0] : undefined
+        onlyContact: isOnly ? contacts[0] : undefined
       };
       /** Parses each item of one list. `parse` returns the event, or the reason it cannot be used. */
       const collect = <T>(name: string, list: unknown, into: T[], parse: (item: Rec) => T | string): void => {
@@ -824,7 +826,7 @@ export function parseWebhook(payload: unknown): WebhookEvents {
         });
       };
       collect('messages', messages, out.messages, (m) => parseMessage(m, ctx));
-      collect('statuses', get(value, 'statuses'), out.statuses, (s) => parseStatus(s, ctx));
+      collect('statuses', statuses, out.statuses, (s) => parseStatus(s, ctx));
       collect('errors', get(value, 'errors'), out.errors, (e) => ({
         ...errorDetail(e),
         phoneNumberId: ctx.phoneNumberId,

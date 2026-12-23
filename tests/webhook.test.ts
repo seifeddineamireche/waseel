@@ -899,6 +899,14 @@ test('the only contact of the only message is its sender, even when from and wa_
   // Only one side has a user id: that is no contradiction.
   assert.deepEqual(names({ contacts: [{ ...contact, user_id: 'US.1' }], messages: [message] }), ['Jessica Laverdetman']);
   assert.deepEqual(names({ contacts: [contact], messages: [{ ...message, from_user_id: 'US.2' }] }), ['Jessica Laverdetman']);
+
+  // Beside a status, the contact can be the one of the status. A system message comes without a contact.
+  const delivered = { id: 'wamid.OUT', status: 'delivered', timestamp: '1758254144', recipient_id: contact.wa_id };
+  const system = { ...message, type: 'system', system: { type: 'user_changed_user_id', user_id: 'US.4', previous_user_id: 'US.3' } };
+  const { messages, statuses } = parseWebhook(envelope({ contacts: [contact], messages: [system], statuses: [delivered] }));
+  assert.deepEqual([messages[0]?.contactName, messages[0]?.waId, statuses[0]?.contactName], [undefined, undefined, 'Jessica Laverdetman']);
+  assert.deepEqual(names({ contacts: [contact], messages: [{ ...message, from: contact.wa_id }], statuses: [delivered] }), ['Jessica Laverdetman']);
+  assert.deepEqual(names({ contacts: [contact], messages: [message], statuses: [] }), ['Jessica Laverdetman']);
 });
 
 test('a message written in a group has the group id', () => {

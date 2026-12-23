@@ -11,6 +11,12 @@ test('normalizePhone: 00 international prefix', () => {
   assert.equal(normalizePhone('00966501234567'), '966501234567');
 });
 
+test('normalizePhone: the dashes of web pages and word processors', () => {
+  for (const dash of ['\u2010', '\u2011', '\u2013', '\u2014', '\uFF0D']) {
+    assert.equal(normalizePhone(`+966 50${dash}123${dash}4567`), '966501234567', dash);
+  }
+});
+
 test('normalizePhone: dashes', () => {
   assert.equal(normalizePhone('966-50-123-4567'), '966501234567');
 });

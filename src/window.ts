@@ -4,9 +4,11 @@ import { MessageInputError } from './errors.js';
  * The customer service window: when a user messages the business, a 24-hour window opens. While it
  * is open the business can send free-form (non-template) messages; after it closes only
  * pre-approved template messages can be sent. A new user message resets the timer to 24 hours.
- * A call from the user opens or resets the window too. Meta's page "Service messages", section
- * "Customer service windows":
+ * A call from the user opens or resets the window too. A message in a group opens the window of that
+ * group, not one with the person who wrote it. Meta's page "Service messages", section "Customer
+ * service windows", and the groups pricing page:
  * https://developers.facebook.com/documentation/business-messaging/whatsapp/messages/send-messages
+ * https://developers.facebook.com/documentation/business-messaging/whatsapp/groups/pricing
  */
 export const SERVICE_WINDOW_MS = 24 * 60 * 60 * 1000;
 
@@ -42,7 +44,8 @@ function toEpochMs(value: TimestampInput, label: string): number {
 /**
  * When the service window that started at the user's last message ends.
  * A number is epoch milliseconds; a string is an ISO date or a webhook timestamp (epoch seconds as
- * digits). Throws MessageInputError for an invalid date.
+ * digits). End an ISO date in Z or an offset such as +03:00: without one, JavaScript reads it in the
+ * time zone of the server. Throws MessageInputError for an invalid date.
  */
 export function serviceWindowEndsAt(lastUserMessageAt: TimestampInput): Date {
   const end = new Date(toEpochMs(lastUserMessageAt, 'lastUserMessageAt') + SERVICE_WINDOW_MS);
@@ -53,7 +56,8 @@ export function serviceWindowEndsAt(lastUserMessageAt: TimestampInput): Date {
 /**
  * True while less than 24 hours have passed since the user's last message, so a free-form message
  * can be sent. At exactly 24 hours the window counts as closed. A last message dated in the future
- * (clock skew) counts as inside the window. `now` defaults to the current time.
+ * (clock skew) counts as inside the window. The dates are read as in serviceWindowEndsAt, and `now`
+ * defaults to the current time.
  * This is a local estimate; Meta's servers decide, and a send can still be refused.
  */
 export function isWithinServiceWindow(lastUserMessageAt: TimestampInput, now: Date | number = Date.now()): boolean {

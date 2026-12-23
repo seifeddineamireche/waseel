@@ -6,7 +6,7 @@ import { normalizePhone } from './phone.js';
 /**
  * Graph API version used when `apiVersion` is not given. Taken from Meta's changelog, which lists
  * v27.0 as the current version (introduced 2026-11-04):
- * https://developers.facebook.com/docs/graph-api/changelog
+ * https://developers.facebook.com/documentation/development/graph-api/changelog
  * Override it with the `apiVersion` option.
  */
 export const DEFAULT_GRAPH_API_VERSION = 'v27.0';
@@ -18,10 +18,10 @@ export const DEFAULT_GRAPH_BASE_URL = 'https://graph.facebook.com';
  * reading (the docs say "characters" without defining the unit).
  */
 export const MESSAGE_LIMITS = {
-  /** Text message body. https://developers.facebook.com/docs/whatsapp/cloud-api/messages/text-messages */
+  /** Text message body. https://developers.facebook.com/documentation/business-messaging/whatsapp/messages/text-messages */
   textBody: 4096,
   /** Reply-buttons message: body, button count, ids, titles, footer.
-   *  https://developers.facebook.com/docs/whatsapp/cloud-api/messages/interactive-reply-buttons-messages */
+   *  https://developers.facebook.com/documentation/business-messaging/whatsapp/messages/interactive-reply-buttons-messages */
   buttonsBody: 1024,
   buttonsMax: 3,
   buttonId: 256,
@@ -29,7 +29,7 @@ export const MESSAGE_LIMITS = {
   /** Footer text, for reply buttons and for lists (both pages say 60). */
   footer: 60,
   /** List message limits.
-   *  https://developers.facebook.com/docs/whatsapp/cloud-api/messages/interactive-list-messages */
+   *  https://developers.facebook.com/documentation/business-messaging/whatsapp/messages/interactive-list-messages */
   listBody: 4096,
   listHeaderText: 60,
   listButtonText: 20,
@@ -40,9 +40,9 @@ export const MESSAGE_LIMITS = {
   listRowDescription: 72,
   listRowId: 200,
   /** Caption of image, video and document messages.
-   *  https://developers.facebook.com/docs/whatsapp/cloud-api/messages/image-messages
-   *  https://developers.facebook.com/docs/whatsapp/cloud-api/messages/video-messages
-   *  https://developers.facebook.com/docs/whatsapp/cloud-api/messages/document-messages */
+   *  https://developers.facebook.com/documentation/business-messaging/whatsapp/messages/image-messages
+   *  https://developers.facebook.com/documentation/business-messaging/whatsapp/messages/video-messages
+   *  https://developers.facebook.com/documentation/business-messaging/whatsapp/messages/document-messages */
   caption: 1024,
   /** Template name. https://developers.facebook.com/documentation/business-messaging/whatsapp/templates/template-management */
   templateName: 512
@@ -101,8 +101,9 @@ export interface ReplyOption {
 export type TemplateMediaRef = { id: string; link?: undefined } | { link: string; id?: undefined };
 
 /**
- * A value for a variable of the template. Each template page of Meta shows the ones it needs, under
- * https://developers.facebook.com/documentation/business-messaging/whatsapp/templates/ :
+ * A value for a variable of the template. Meta's page about each kind of template shows the ones it
+ * needs. They are listed in the menu of
+ * https://developers.facebook.com/documentation/business-messaging/whatsapp/templates/overview :
  * - `text`, `image`, `currency` and `date_time`: template-media. `parameter_name` is for templates
  *   with named variables.
  * - `payload`: marketing-templates/media-card-carousel-templates
@@ -216,13 +217,16 @@ export interface SendMediaInput extends ReplyOption {
   type: OutgoingMediaType;
   /** Id of uploaded media. Meta recommends it over `link`. Give exactly one of `id` and `link`. */
   id?: string | undefined;
-  /** Public URL of the media. */
+  /**
+   * Public URL of the media. Meta keeps a copy for 10 minutes, so a file that changes needs a new URL.
+   * https://developers.facebook.com/documentation/business-messaging/whatsapp/messages/send-messages
+   */
   link?: string | undefined;
   /** Allowed for image, video and document only. */
   caption?: string | undefined;
   /** Allowed for document only. Include the extension. */
   filename?: string | undefined;
-  /** Audio only: send as a voice message (`audio.voice`). https://developers.facebook.com/docs/whatsapp/cloud-api/messages/audio-messages */
+  /** Audio only: send as a voice message (`audio.voice`). The file must be Ogg with the OPUS codec. https://developers.facebook.com/documentation/business-messaging/whatsapp/messages/audio-messages */
   voice?: boolean | undefined;
 }
 
@@ -236,7 +240,7 @@ export interface SendLocationInput extends ReplyOption {
 export interface MarkAsReadOptions {
   /**
    * Also show the typing indicator. It stays until you send a reply or 25 seconds pass.
-   * https://developers.facebook.com/docs/whatsapp/cloud-api/typing-indicators
+   * https://developers.facebook.com/documentation/business-messaging/whatsapp/typing-indicators
    */
   typingIndicator?: boolean | undefined;
 }
@@ -380,8 +384,8 @@ export class WhatsAppClient {
   /**
    * Sends a text message. Free-form messages can only be sent inside the customer service window;
    * otherwise send a template.
-   * https://developers.facebook.com/docs/whatsapp/cloud-api/messages/text-messages
-   * Replies: https://developers.facebook.com/documentation/business-messaging/whatsapp/messages/contextual-replies.md
+   * https://developers.facebook.com/documentation/business-messaging/whatsapp/messages/text-messages
+   * Replies: https://developers.facebook.com/documentation/business-messaging/whatsapp/messages/contextual-replies
    */
   async sendText(to: string, text: string, opts: SendTextOptions = {}): Promise<SendResult> {
     const issues: string[] = [];
@@ -434,7 +438,7 @@ export class WhatsAppClient {
 
   /**
    * Sends up to 3 quick-reply buttons.
-   * https://developers.facebook.com/docs/whatsapp/cloud-api/messages/interactive-reply-buttons-messages
+   * https://developers.facebook.com/documentation/business-messaging/whatsapp/messages/interactive-reply-buttons-messages
    * The page gives no length limit for a text header, so none is checked.
    */
   async sendButtons(to: string, input: SendButtonsInput): Promise<SendResult> {
@@ -471,10 +475,10 @@ export class WhatsAppClient {
 
   /**
    * Sends a list message: up to 10 sections and 10 rows in total.
-   * https://developers.facebook.com/docs/whatsapp/cloud-api/messages/interactive-list-messages
-   * The page marks the section title (max 24) as required. A title is required here when there is
-   * more than one section (so the user can tell the sections apart); with a single section it is
-   * optional, because the page does not say whether a lone section may omit it, and the API judges.
+   * https://developers.facebook.com/documentation/business-messaging/whatsapp/messages/interactive-list-messages
+   * A section title (max 24) is required when there is more than one section, as in Meta's
+   * reference of the Messages API. The page above marks it as required without that condition.
+   * https://developers.facebook.com/documentation/business-messaging/whatsapp/reference/whatsapp-business-phone-number/message-api
    */
   async sendList(to: string, input: SendListInput): Promise<SendResult> {
     const issues: string[] = [];
@@ -530,11 +534,13 @@ export class WhatsAppClient {
    * Sends an image, video, audio, document or sticker, by uploaded media id or public link.
    * Meta recommends the id. This library does not upload media.
    * Caption (max 1024): image, video, document. Filename: document. Audio and sticker take neither.
-   * https://developers.facebook.com/docs/whatsapp/cloud-api/messages/image-messages
-   * https://developers.facebook.com/docs/whatsapp/cloud-api/messages/video-messages
-   * https://developers.facebook.com/docs/whatsapp/cloud-api/messages/document-messages
-   * https://developers.facebook.com/docs/whatsapp/cloud-api/messages/audio-messages
-   * https://developers.facebook.com/docs/whatsapp/cloud-api/messages/sticker-messages
+   * The format and the size of the file are not checked:
+   * https://developers.facebook.com/documentation/business-messaging/whatsapp/business-phone-numbers/media#supported-media-types
+   * https://developers.facebook.com/documentation/business-messaging/whatsapp/messages/image-messages
+   * https://developers.facebook.com/documentation/business-messaging/whatsapp/messages/video-messages
+   * https://developers.facebook.com/documentation/business-messaging/whatsapp/messages/document-messages
+   * https://developers.facebook.com/documentation/business-messaging/whatsapp/messages/audio-messages
+   * https://developers.facebook.com/documentation/business-messaging/whatsapp/messages/sticker-messages
    */
   async sendMedia(to: string, input: SendMediaInput): Promise<SendResult> {
     const issues: string[] = [];
@@ -571,7 +577,7 @@ export class WhatsAppClient {
   /**
    * Sends a location. The docs show latitude and longitude as strings of decimal degrees and give
    * no ranges; the range check here (-90..90, -180..180) is only the geographic definition.
-   * https://developers.facebook.com/docs/whatsapp/cloud-api/messages/location-messages
+   * https://developers.facebook.com/documentation/business-messaging/whatsapp/messages/location-messages
    */
   async sendLocation(to: string, input: SendLocationInput): Promise<SendResult> {
     const issues: string[] = [];
@@ -598,9 +604,10 @@ export class WhatsAppClient {
 
   /**
    * Reacts to a message you received. The docs do not describe removing a reaction (for example
-   * with an empty emoji), so an empty emoji is refused. The target must be a message from the user,
-   * at most 30 days old, and not itself a reaction (error 131009 otherwise).
-   * https://developers.facebook.com/docs/whatsapp/cloud-api/messages/reaction-messages
+   * with an empty emoji), so an empty emoji is refused. The target must be in the same chat, at most 30
+   * days old, not deleted, and not itself a reaction. Otherwise this can still succeed, and Meta
+   * reports error 131009 later in a webhook.
+   * https://developers.facebook.com/documentation/business-messaging/whatsapp/messages/reaction-messages
    */
   async sendReaction(to: string, messageId: string, emoji: string): Promise<SendResult> {
     const issues: string[] = [];
@@ -613,9 +620,9 @@ export class WhatsAppClient {
 
   /**
    * Marks an incoming message as read, optionally with the typing indicator. The API answers
-   * `{ "success": true }`.
-   * https://developers.facebook.com/docs/whatsapp/cloud-api/guides/mark-message-as-read
-   * https://developers.facebook.com/docs/whatsapp/cloud-api/typing-indicators
+   * `{ "success": true }`. Meta also marks the earlier messages of the chat, except in a group.
+   * https://developers.facebook.com/documentation/business-messaging/whatsapp/messages/mark-message-as-read
+   * https://developers.facebook.com/documentation/business-messaging/whatsapp/typing-indicators
    */
   async markAsRead(messageId: string, opts: MarkAsReadOptions = {}): Promise<void> {
     if (isBlank(messageId)) throw new MessageInputError(['messageId is required']);

@@ -148,7 +148,7 @@ function checkOptions(options: NormalizePhoneOptions): readonly number[] {
  * WhatsAppClient adds the plus sign when it sends.
  *
  * Accepted: `+966 50 123 4567`, `00966501234567`, `966-50-123-4567`, `(+966) 50 123 4567`, and the
- * same written with Arabic-Indic or Persian digits.
+ * same written with Arabic-Indic or Persian digits, or with another kind of dash.
  *
  * - A leading `+` or `00` marks an international number. In countries where a leading 0 is only
  *   dialled inside the country, a 0 left after the country code is dropped: `+966 0501234567` and
@@ -172,6 +172,7 @@ export function normalizePhone(input: string, options: NormalizePhoneOptions = {
   const nationalLengths = checkOptions(options);
 
   const text = toAsciiDigits(input.replace(DIRECTION_MARKS_RX, ''))
+    .replace(/\p{Pd}/gu, '-') // the other dashes, common in numbers copied from a page or a document
     .trim()
     .replace(/^\(\s*\+/, '+('); // (+966) 50 123 4567
   if (text === '') throw new MessageInputError(['phone number is empty']);

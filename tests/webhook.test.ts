@@ -23,7 +23,7 @@ function sign(body: string | Uint8Array, secret = SECRET): string {
   return `sha256=${createHmac('sha256', secret).update(body).digest('hex')}`;
 }
 
-// Envelope shaped like https://developers.facebook.com/documentation/business-messaging/whatsapp/webhooks/reference/messages.md
+// Envelope shaped like https://developers.facebook.com/documentation/business-messaging/whatsapp/webhooks/reference/messages
 function envelope(value: Record<string, unknown>): Record<string, unknown> {
   return {
     object: 'whatsapp_business_account',

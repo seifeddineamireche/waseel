@@ -9,7 +9,7 @@ import type { HeadersSource, RawBody, ValueReader } from './http.js';
  * Sources:
  * - Verification request and X-Hub-Signature-256:
  *   https://developers.facebook.com/docs/graph-api/webhooks/getting-started
- * - Payload shapes: https://developers.facebook.com/documentation/business-messaging/whatsapp/webhooks/reference/messages.md
+ * - Payload shapes: https://developers.facebook.com/documentation/business-messaging/whatsapp/webhooks/reference/messages
  *   and the per-type pages below it (status, errors, interactive, reaction, location, contacts,
  *   button, order, system, unsupported, image, audio, document, sticker, video).
  *
@@ -679,7 +679,7 @@ function parseStatus(s: Rec, ctx: ValueContext): MessageStatusEvent | string {
 /**
  * Turns a parsed webhook body into messages, statuses and errors.
  *
- * Shape: https://developers.facebook.com/documentation/business-messaging/whatsapp/webhooks/reference/messages.md
+ * Shape: https://developers.facebook.com/documentation/business-messaging/whatsapp/webhooks/reference/messages
  * (`object: 'whatsapp_business_account'`, `entry[].changes[]` with `field: 'messages'`).
  *
  * - Throws WebhookVerificationError only when the payload is not an object or its `object` is not

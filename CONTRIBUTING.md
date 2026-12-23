@@ -24,7 +24,7 @@ npm run build
 - No test touches the network. Pass a mock `fetch` through the client options.
 - Never send a request to the real Graph API from a test, a script or an example, and never commit a real token or secret.
 - Official WhatsApp Cloud API only. No WhatsApp Web automation and no reverse-engineered protocols.
-- Do not invent API fields, limits or statuses. Take them from Meta's documentation (https://developers.facebook.com/docs/whatsapp/cloud-api/) and put the URL in a comment above each request shape and each check. Where the documentation is unclear, say so in a comment.
+- Do not invent API fields, limits or statuses. Take them from Meta's documentation (https://developers.facebook.com/documentation/business-messaging/whatsapp/messages/send-messages and the pages next to it) and put the URL in a comment above each request shape and each check. Where the documentation is unclear, say so in a comment.
 
 ## Adding a message type or a webhook field
 

@@ -53,7 +53,7 @@ export interface WhatsAppClientOptions extends FetchOptions {
   phoneNumberId: string;
   /** Graph API version such as `v27.0`. Default: DEFAULT_GRAPH_API_VERSION. */
   apiVersion?: string;
-  /** Default `https://graph.facebook.com`. */
+  /** Default `https://graph.facebook.com`. It may have a path, but no query, fragment or credentials. */
   baseUrl?: string;
 }
 
@@ -228,6 +228,24 @@ function checkReplyTo(issues: string[], replyTo: unknown): void {
   if (replyTo !== undefined && isBlank(replyTo)) issues.push('replyTo must be a non-empty message id');
 }
 
+/** The errors do not repeat the URL, because it may hold a password. */
+function checkBaseUrl(value: unknown): string {
+  const text = typeof value === 'string' ? value.trim() : '';
+  if (!/^https?:\/\//i.test(text)) throw new ConfigurationError('baseUrl must start with http:// or https://');
+  let url: URL;
+  try {
+    url = new URL(text);
+  } catch {
+    throw new ConfigurationError('baseUrl is not a valid URL');
+  }
+  if (url.username !== '' || url.password !== '') {
+    throw new ConfigurationError('baseUrl must not contain a user name or password');
+  }
+  // The API path is added at the end, so it would become part of a query or fragment.
+  if (/[?#]/.test(text)) throw new ConfigurationError('baseUrl must not contain a query or fragment');
+  return text;
+}
+
 function fail(issues: string[]): void {
   if (issues.length > 0) throw new MessageInputError(issues);
 }
@@ -255,10 +273,7 @@ export class WhatsAppClient {
     if (!API_VERSION_PATTERN.test(apiVersion)) {
       throw new ConfigurationError(`apiVersion must look like "v27.0", got "${String(apiVersion)}"`);
     }
-    const baseUrl = options.baseUrl ?? DEFAULT_GRAPH_BASE_URL;
-    if (isBlank(baseUrl) || !/^https?:\/\//i.test(baseUrl)) {
-      throw new ConfigurationError('baseUrl must start with http:// or https://');
-    }
+    const baseUrl = checkBaseUrl(options.baseUrl ?? DEFAULT_GRAPH_BASE_URL);
     this.#token = options.accessToken.trim();
     this.phoneNumberId = options.phoneNumberId.trim();
     this.apiVersion = apiVersion;

@@ -1,5 +1,5 @@
 import { timingSafeEqual } from 'node:crypto';
-import { WhatsAppApiError } from './errors.js';
+import { ConfigurationError, WhatsAppApiError } from './errors.js';
 
 export const DEFAULT_TIMEOUT_MS = 30_000;
 
@@ -21,7 +21,7 @@ export interface JsonResponse {
 export interface FetchOptions {
   /** fetch implementation. Default: the global fetch. */
   fetch?: typeof fetch;
-  /** Timeout of each request, in milliseconds. Default 30000. */
+  /** Timeout of each request, in milliseconds: an integer from 1 to 2147483647. Default 30000. */
   timeoutMs?: number;
 }
 
@@ -30,11 +30,20 @@ export interface ResolvedFetchOptions {
   timeoutMs: number;
 }
 
+/** The longest delay a Node timer accepts. A longer one fires after 1 ms. */
+const MAX_TIMEOUT_MS = 2 ** 31 - 1;
+
 export function resolveFetchOptions(options: FetchOptions): ResolvedFetchOptions {
-  return {
-    fetch: options.fetch ?? globalThis.fetch.bind(globalThis),
-    timeoutMs: options.timeoutMs ?? DEFAULT_TIMEOUT_MS
-  };
+  // The global fetch is looked up at each request, so a test can replace it after the client is created.
+  const fetchImpl: typeof fetch = options.fetch ?? ((input, init) => globalThis.fetch(input, init));
+  if (typeof fetchImpl !== 'function') throw new ConfigurationError('fetch must be a function');
+  const timeoutMs = options.timeoutMs ?? DEFAULT_TIMEOUT_MS;
+  // An unusable value would make every request fail like a network error (NaN is what Number() gives
+  // for an environment variable that is not set).
+  if (!Number.isInteger(timeoutMs) || timeoutMs < 1 || timeoutMs > MAX_TIMEOUT_MS) {
+    throw new ConfigurationError(`timeoutMs must be an integer from 1 to ${MAX_TIMEOUT_MS}`);
+  }
+  return { fetch: fetchImpl, timeoutMs };
 }
 
 /**

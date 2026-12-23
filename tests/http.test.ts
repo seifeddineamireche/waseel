@@ -12,7 +12,7 @@ import {
   type JsonResponse,
   type ResolvedFetchOptions
 } from '../src/http.js';
-import { WhatsAppApiError } from '../src/errors.js';
+import { ConfigurationError, WhatsAppApiError } from '../src/errors.js';
 
 interface Call {
   url: string;
@@ -50,6 +50,19 @@ test('resolveFetchOptions: uses the given fetch and timeout', () => {
   const resolved = resolveFetchOptions({ fetch: fetchImpl, timeoutMs: 5 });
   assert.equal(resolved.fetch, fetchImpl);
   assert.equal(resolved.timeoutMs, 5);
+});
+
+test('resolveFetchOptions: a global fetch replaced later is the one that is used', async (t) => {
+  const { fetch: resolved } = resolveFetchOptions({});
+  t.mock.method(globalThis, 'fetch', async () => new Response('mocked'));
+  assert.equal(await (await resolved(URL_X)).text(), 'mocked');
+});
+
+test('resolveFetchOptions: a timeout or fetch that cannot work is a configuration error', () => {
+  const bad = [0, -1, 1.5, Number.NaN, Number.POSITIVE_INFINITY, 2 ** 31, '5000' as unknown as number];
+  for (const timeoutMs of bad) assert.throws(() => resolveFetchOptions({ timeoutMs }), ConfigurationError, String(timeoutMs));
+  assert.equal(resolveFetchOptions({ timeoutMs: 2 ** 31 - 1 }).timeoutMs, 2 ** 31 - 1);
+  assert.throws(() => resolveFetchOptions({ fetch: {} as typeof fetch }), ConfigurationError);
 });
 
 test('requestJson: POST sends Accept, Content-Type, the JSON body and the caller headers', async () => {

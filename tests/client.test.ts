@@ -137,6 +137,19 @@ test('apiVersion and baseUrl overrides change the URL', async () => {
   assert.equal(only(calls).url, `http://localhost:9999/v19.0/${PHONE_ID}/messages`);
 });
 
+test('constructor: a baseUrl that cannot carry the API path is refused, without repeating it', () => {
+  const make = (baseUrl: string) => new WhatsAppClient({ accessToken: TOKEN, phoneNumberId: PHONE_ID, baseUrl });
+  const bad = ['graph.facebook.com', 'https://', 'https://proxy.test:99999', 'https://proxy.test/?tenant=pw', 'https://proxy.test/#pw', 'https://me:pw@proxy.test'];
+  for (const baseUrl of bad) {
+    assert.throws(() => make(baseUrl), (err: unknown) => {
+      assert.ok(err instanceof ConfigurationError, baseUrl);
+      assert.ok(!err.message.includes('pw'), err.message);
+      return true;
+    });
+  }
+  assert.equal(make(' https://proxy.test/meta/ ').baseUrl, 'https://proxy.test/meta/');
+});
+
 test('result: waId is undefined when the response has no contacts', async () => {
   const { client } = setup(() => json({ messages: [{ id: 'wamid.X' }] }));
   const result = await client.sendText(TO, 'hi');

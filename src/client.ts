@@ -57,13 +57,31 @@ export interface WhatsAppClientOptions extends FetchOptions {
   apiVersion?: string;
   /** Default `https://graph.facebook.com`. It may have a path, but no query, fragment or credentials. */
   baseUrl?: string;
+  /**
+   * Id of the Messaging account that pays for the messages, sent as `messaging_account_id`. Set it when
+   * your token reaches more than one Messaging account of the phone number: without it Meta may bill
+   * another account or refuse the message. Leave it out when the token reaches only one.
+   * https://developers.facebook.com/documentation/business-messaging/whatsapp/account-model-evolution/messaging
+   */
+  messagingAccountId?: string;
 }
 
+/**
+ * Meta accepted the message. That does not mean it was delivered: delivery, or a failure with its
+ * reason, arrives later in a webhook, as a status with this message id.
+ */
 export interface SendResult {
   /** The message id (`wamid...`) from `messages[0].id`. */
   messageId: string;
-  /** The recipient's WhatsApp id from `contacts[0].wa_id`, when the response has one. */
+  /** The recipient's WhatsApp id from `contacts[0].wa_id`, when the response has one. It can differ from the number you gave. */
   waId: string | undefined;
+  /**
+   * `messages[0].message_status`, only there for some templates. `accepted`: being processed.
+   * `held_for_quality_assessment`: held back while Meta collects feedback on a new template, then sent,
+   * or dropped with a `failed` status (code 132015). `paused`: the delivery is paused.
+   * https://developers.facebook.com/documentation/business-messaging/whatsapp/templates/template-pacing
+   */
+  messageStatus?: 'accepted' | 'held_for_quality_assessment' | 'paused' | (string & {});
   /** The parsed response body. */
   raw: unknown;
 }
@@ -284,6 +302,7 @@ export class WhatsAppClient {
   readonly phoneNumberId: string;
   readonly apiVersion: string;
   readonly baseUrl: string;
+  readonly #messagingAccountId: string | undefined;
   readonly #token: string;
   readonly #http: ResolvedFetchOptions;
 
@@ -307,10 +326,15 @@ export class WhatsAppClient {
       throw new ConfigurationError(`apiVersion must look like "v27.0", got "${String(apiVersion)}"`);
     }
     const baseUrl = checkBaseUrl(options.baseUrl ?? DEFAULT_GRAPH_BASE_URL);
+    const { messagingAccountId } = options;
+    if (messagingAccountId !== undefined && (isBlank(messagingAccountId) || !/^[0-9]+$/.test(messagingAccountId.trim()))) {
+      throw new ConfigurationError('messagingAccountId must be a string of digits');
+    }
     this.#token = options.accessToken.trim();
     this.phoneNumberId = options.phoneNumberId.trim();
     this.apiVersion = apiVersion;
     this.baseUrl = baseUrl;
+    this.#messagingAccountId = messagingAccountId?.trim();
     this.#http = resolveFetchOptions(options);
   }
 
@@ -583,6 +607,7 @@ export class WhatsAppClient {
     replyTo?: string
   ): Promise<SendResult> {
     const body: Record<string, unknown> = { messaging_product: 'whatsapp', recipient_type: 'individual', to };
+    if (this.#messagingAccountId !== undefined) body.messaging_account_id = this.#messagingAccountId;
     if (replyTo !== undefined) body.context = { message_id: replyTo };
     body.type = type;
     Object.assign(body, payload);
@@ -603,14 +628,15 @@ export class WhatsAppClient {
 }
 
 /**
- * Response shape: `{ messaging_product, contacts: [{ input, wa_id }], messages: [{ id }] }`.
- * https://developers.facebook.com/docs/whatsapp/cloud-api/messages/text-messages
+ * Response shape: `{ messaging_product, contacts: [{ input, wa_id }], messages: [{ id, message_status }] }`.
+ * https://developers.facebook.com/documentation/business-messaging/whatsapp/messages/send-messages
  */
 function parseSendResponse(res: JsonResponse): SendResult {
   const body = asRecord(res.body);
   const rawMessages = body?.messages;
   const messages: unknown[] = Array.isArray(rawMessages) ? rawMessages : [];
-  const id = asRecord(messages[0])?.id;
+  const message = asRecord(messages[0]);
+  const id = message?.id;
   if (typeof id !== 'string' || id === '') {
     throw new WhatsAppApiError(res.status, 'the API answered without messages[0].id, so the send is not confirmed', {
       body: res.body ?? res.text
@@ -619,5 +645,7 @@ function parseSendResponse(res: JsonResponse): SendResult {
   const rawContacts = body?.contacts;
   const contacts: unknown[] = Array.isArray(rawContacts) ? rawContacts : [];
   const waId = asRecord(contacts[0])?.wa_id;
-  return { messageId: id, waId: typeof waId === 'string' ? waId : undefined, raw: res.body };
+  const result: SendResult = { messageId: id, waId: typeof waId === 'string' ? waId : undefined, raw: res.body };
+  if (typeof message?.message_status === 'string') result.messageStatus = message.message_status;
+  return result;
 }

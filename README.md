@@ -160,10 +160,12 @@ await client.markAsRead(incomingMessageId, { typingIndicator: true });
   - `sendText`, `sendTemplate`, `sendButtons` (1 to 3 reply buttons) and `sendList`;
   - `sendMedia` (image, video, audio, document or sticker, by uploaded media `id` or a public `link`);
   - `sendLocation`, `sendReaction` and `markAsRead`.
-- Every send returns `{ messageId, waId, raw }`. Pass `replyTo` with a message id to send it as a reply.
+- Every send returns `{ messageId, waId, raw }`, and for some templates `messageStatus`, which says when Meta holds the message back to judge a new template. Match `messageId` with the `id` in `events.statuses` to follow the delivery.
+- Pass `replyTo` with a message id to send a message as a reply: in the third argument of `sendText` and `sendTemplate`, and in the input object of the others. WhatsApp does not show the quoted message above a template, and a reaction cannot be a reply.
 - `to` goes through `normalizePhone()` with no default country, so pass full international numbers. It is sent with a plus sign, because Meta puts the country code of your business number in front of a number without one.
 - The limits documented by Meta are checked before anything is sent: text 4096 characters, button title 20, at most 10 list rows, caption 1024 and the rest. A `MessageInputError` lists every problem at once. The full table is exported as `MESSAGE_LIMITS`.
 - The default Graph API version is `DEFAULT_GRAPH_API_VERSION`. Set `apiVersion` to pin another one.
+- If your token reaches more than one Messaging account of the number, set `messagingAccountId` in the client options, so that Meta [charges the right one](https://developers.facebook.com/documentation/business-messaging/whatsapp/account-model-evolution/messaging). Leave it out otherwise.
 - The client never returns a fake result: a 2xx answer without a message id throws `WhatsAppApiError`. The access token is kept in a private field and never appears in errors, results or `JSON.stringify(client)`, even when the answer quotes it.
 
 ## Webhooks

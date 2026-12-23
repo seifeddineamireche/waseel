@@ -151,6 +151,29 @@ test('constructor: a baseUrl that cannot carry the API path is refused, without 
   assert.equal(make(' https://proxy.test/meta/ ').baseUrl, 'https://proxy.test/meta/');
 });
 
+test('messagingAccountId goes with every message, and with nothing else', async () => {
+  const { client, calls } = setup(() => json({ success: true, ...OK_BODY }), { messagingAccountId: ' 102290129340398 ' });
+  await client.sendText(TO, 'hi');
+  await client.sendReaction(TO, 'wamid.IN', '👍');
+  await client.markAsRead('wamid.IN');
+  assert.deepEqual(calls.map((call) => call.body.messaging_account_id), ['102290129340398', '102290129340398', undefined]);
+  const without = setup();
+  await without.client.sendText(TO, 'hi');
+  assert.ok(!('messaging_account_id' in only(without.calls).body));
+  for (const bad of ['', ' ', 'abc', 102290129340398 as never, null as never]) {
+    assert.throws(() => setup(undefined, { messagingAccountId: bad }), /messagingAccountId must be/, String(bad));
+  }
+});
+
+test('result: messageStatus says when Meta holds a template back', async () => {
+  for (const message_status of ['accepted', 'held_for_quality_assessment', 'paused', 'something_new']) {
+    const { client } = setup(() => json({ ...OK_BODY, messages: [{ id: 'wamid.ABC', message_status }] }));
+    assert.equal((await client.sendTemplate(TO, { name: 'promo', language: 'ar' })).messageStatus, message_status);
+  }
+  const { client } = setup(() => json({ ...OK_BODY, messages: [{ id: 'wamid.ABC', message_status: 1 }] }));
+  assert.ok(!('messageStatus' in (await client.sendText(TO, 'hi'))));
+});
+
 test('result: waId is undefined when the response has no contacts', async () => {
   const { client } = setup(() => json({ messages: [{ id: 'wamid.X' }] }));
   const result = await client.sendText(TO, 'hi');

@@ -1,6 +1,16 @@
 import { ConfigurationError, MessageInputError, WhatsAppApiError } from './errors.js';
-import { graphError, joinUrl, requestJson, resolveFetchOptions } from './http.js';
-import type { FetchOptions, JsonResponse, ResolvedFetchOptions } from './http.js';
+import { graphError, joinUrl, requestBytes, requestJson, resolveFetchOptions } from './http.js';
+import type { FetchOptions, JsonRequest, JsonResponse, ResolvedFetchOptions } from './http.js';
+import { DEFAULT_MAX_DOWNLOAD_BYTES, checkMediaId, checkMediaUrl, mediaOrigins, uploadForm } from './media.js';
+import type {
+  DownloadMediaOptions,
+  DownloadedMedia,
+  MediaInfo,
+  MediaSource,
+  MediaTransferOptions,
+  UploadMediaInput,
+  UploadedMedia
+} from './media.js';
 import { normalizePhone } from './phone.js';
 
 /**
@@ -64,6 +74,12 @@ export interface WhatsAppClientOptions extends FetchOptions {
    * https://developers.facebook.com/documentation/business-messaging/whatsapp/account-model-evolution/messaging
    */
   messagingAccountId?: string | undefined;
+  /**
+   * More hosts that may get the access token when downloadMedia fetches a file, such as
+   * `media.example.com`. The host that Meta's pages show, lookaside.fbsbx.com, and the one of `baseUrl`
+   * need no entry. A file anywhere else is refused.
+   */
+  mediaHosts?: readonly string[] | undefined;
 }
 
 /**
@@ -346,6 +362,7 @@ export class WhatsAppClient {
   readonly apiVersion: string;
   readonly baseUrl: string;
   readonly #messagingAccountId: string | undefined;
+  readonly #mediaOrigins: Set<string>;
   readonly #token: string;
   readonly #http: ResolvedFetchOptions;
 
@@ -378,6 +395,7 @@ export class WhatsAppClient {
     this.apiVersion = apiVersion;
     this.baseUrl = baseUrl;
     this.#messagingAccountId = messagingAccountId?.trim();
+    this.#mediaOrigins = mediaOrigins(baseUrl, options.mediaHosts);
     this.#http = resolveFetchOptions(options);
   }
 
@@ -525,7 +543,7 @@ export class WhatsAppClient {
 
   /**
    * Sends an image, video, audio, document or sticker, by uploaded media id or public link.
-   * Meta recommends the id. This library does not upload media.
+   * Meta recommends the id, which uploadMedia gives.
    * Caption (max 1024): image, video, document. Filename: document. Audio and sticker take neither.
    * The format and the size of the file are not checked:
    * https://developers.facebook.com/documentation/business-messaging/whatsapp/business-phone-numbers/media#supported-media-types
@@ -613,11 +631,87 @@ export class WhatsAppClient {
     const body: Record<string, unknown> = { messaging_product: 'whatsapp', status: 'read', message_id: messageId };
     if (fieldsOf(opts).typingIndicator === true) body.typing_indicator = { type: 'text' };
     const res = await this.#post(body);
-    if (asRecord(res.body)?.success !== true) {
-      throw new WhatsAppApiError(res.status, 'mark as read: the response did not contain success: true', {
-        body: res.body ?? res.text
-      });
+    if (asRecord(res.body)?.success !== true) throw incomplete(res, 'mark as read: the response did not contain success: true');
+  }
+
+  /**
+   * Uploads a file, to send it with sendMedia. Meta keeps it for 30 days, so one upload serves many messages.
+   * Checked before the upload: the size, at most 5 MB for an image, 16 MB for audio and video and 100 MB for
+   * any other type. Meta checks the rest, such as the codec, a smaller limit for stickers, and that
+   * the content is what `mimeType` says. That can also happen later, as a `failed` status with code 131053.
+   * https://developers.facebook.com/documentation/business-messaging/whatsapp/business-phone-numbers/media#upload-media
+   */
+  async uploadMedia(file: UploadMediaInput, opts: MediaTransferOptions = {}): Promise<UploadedMedia> {
+    const form = uploadForm(file);
+    const res = await this.#call('POST', `${this.phoneNumberId}/media`, { form }, opts);
+    const id = asRecord(res.body)?.id;
+    if (typeof id !== 'string' || id === '') throw incomplete(res, 'the API answered without the id of the media');
+    return { id, raw: res.body };
+  }
+
+  /**
+   * The download address, type and size of a media id: of an upload, or of a message you received (for 7
+   * days). Only for media of this client's phone number. To get the file itself, call downloadMedia.
+   * https://developers.facebook.com/documentation/business-messaging/whatsapp/business-phone-numbers/media#get-media-url
+   */
+  async getMedia(mediaId: string): Promise<MediaInfo> {
+    const res = await this.#call('GET', this.#mediaPath(mediaId));
+    const { url, mime_type: mimeType, sha256, file_size: fileSize } = asRecord(res.body) ?? {};
+    if (typeof url !== 'string' || url === '') throw incomplete(res, 'the API answered without the url of the media');
+    return {
+      mediaId,
+      url,
+      mimeType: typeof mimeType === 'string' ? mimeType : undefined,
+      sha256: typeof sha256 === 'string' ? sha256 : undefined,
+      // The page shows a string.
+      fileSize: /^\d+$/.test(String(fileSize)) ? Number(fileSize) : undefined,
+      raw: res.body
+    };
+  }
+
+  /**
+   * Downloads a file that a user sent, or one you uploaded, into memory. Give it the incoming message, or
+   * a media id. The address in a message works for 5 minutes. After that this asks Meta for a new one,
+   * which it can do for 7 days.
+   *
+   * The access token goes with the request, so only the hosts described at `mediaHosts` are contacted, and
+   * no redirect is followed. The name, the type and the content come from the user: do not use `filename`
+   * as a path, or open the file as something safe.
+   * https://developers.facebook.com/documentation/business-messaging/whatsapp/business-phone-numbers/media#download-media
+   */
+  async downloadMedia(media: string | MediaSource, opts: DownloadMediaOptions = {}): Promise<DownloadedMedia> {
+    const source: MediaSource = typeof media === 'string' ? { mediaId: media } : fieldsOf(media);
+    const mediaId = checkMediaId(source.mediaId);
+    const { maxBytes = DEFAULT_MAX_DOWNLOAD_BYTES } = fieldsOf(opts);
+    if (!Number.isSafeInteger(maxBytes) || maxBytes < 1) throw new MessageInputError(['maxBytes must be a whole number from 1']);
+    const http = this.#httpFor(opts);
+    const download = (url: string): Promise<DownloadedMedia> => {
+      checkMediaUrl(url, this.#mediaOrigins);
+      return requestBytes(url, this.#token, maxBytes, http);
+    };
+    if (source.url !== undefined) {
+      try {
+        return await download(source.url);
+      } catch (err) {
+        // Meta: on a 404 get a new URL, and download again.
+        if (!(err instanceof WhatsAppApiError) || err.status !== 404) throw err;
+      }
     }
+    return download((await this.getMedia(mediaId)).url);
+  }
+
+  /**
+   * Deletes media of this client's phone number: an upload, or a file that a user sent.
+   * https://developers.facebook.com/documentation/business-messaging/whatsapp/business-phone-numbers/media#delete-media
+   */
+  async deleteMedia(mediaId: string): Promise<void> {
+    const res = await this.#call('DELETE', this.#mediaPath(mediaId));
+    if (asRecord(res.body)?.success !== true) throw incomplete(res, 'delete media: the response did not contain success: true');
+  }
+
+  /** With `phone_number_id`, Meta refuses media that belongs to another phone number. */
+  #mediaPath(mediaId: string): string {
+    return `${checkMediaId(mediaId)}?phone_number_id=${this.phoneNumberId}`;
   }
 
   /**
@@ -649,9 +743,23 @@ export class WhatsAppClient {
     return parseSendResponse(res);
   }
 
-  async #post(body: Record<string, unknown>): Promise<JsonResponse> {
-    const url = joinUrl(this.baseUrl, `${this.apiVersion}/${encodeURIComponent(this.phoneNumberId)}/messages`);
-    const res = await requestJson({ method: 'POST', url, headers: {}, token: this.#token, body }, this.#http);
+  #post(body: Record<string, unknown>): Promise<JsonResponse> {
+    return this.#call('POST', `${this.phoneNumberId}/messages`, { body });
+  }
+
+  #httpFor(opts: MediaTransferOptions): ResolvedFetchOptions {
+    return resolveFetchOptions({ ...this.#http, timeoutMs: fieldsOf(opts).timeoutMs ?? this.#http.timeoutMs });
+  }
+
+  /** One request to the Graph API. An answer that refuses it is thrown as WhatsAppApiError. */
+  async #call(
+    method: JsonRequest['method'],
+    path: string,
+    content: Pick<JsonRequest, 'body' | 'form'> = {},
+    opts: MediaTransferOptions = {}
+  ): Promise<JsonResponse> {
+    const url = joinUrl(this.baseUrl, `${this.apiVersion}/${path}`);
+    const res = await requestJson({ method, url, headers: {}, token: this.#token, ...content }, this.#httpFor(opts));
     if (res.status < 200 || res.status >= 300 || asRecord(asRecord(res.body)?.error) !== undefined) throw graphError(res);
     return res;
   }
@@ -659,6 +767,11 @@ export class WhatsAppClient {
   toJSON(): { phoneNumberId: string; apiVersion: string; baseUrl: string } {
     return { phoneNumberId: this.phoneNumberId, apiVersion: this.apiVersion, baseUrl: this.baseUrl };
   }
+}
+
+/** An answer with a good status that does not say what it should. */
+function incomplete(res: JsonResponse, message: string): WhatsAppApiError {
+  return new WhatsAppApiError(res.status, message, { body: res.body ?? res.text });
 }
 
 /**
@@ -672,9 +785,7 @@ function parseSendResponse(res: JsonResponse): SendResult {
   const message = asRecord(messages[0]);
   const id = message?.id;
   if (typeof id !== 'string' || id === '') {
-    throw new WhatsAppApiError(res.status, 'the API answered without messages[0].id, so the send is not confirmed', {
-      body: res.body ?? res.text
-    });
+    throw incomplete(res, 'the API answered without messages[0].id, so the send is not confirmed');
   }
   const rawContacts = body?.contacts;
   const contacts: unknown[] = Array.isArray(rawContacts) ? rawContacts : [];

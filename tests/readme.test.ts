@@ -26,16 +26,20 @@ function serverExample(file: string): string {
 }
 
 test('README examples pass the type checker', () => {
-  // A fragment without imports relies on the client of the example before it.
-  const context =
-    "import { WhatsAppClient } from 'waseel';\ndeclare const client: WhatsAppClient;\ndeclare const incomingMessageId: string;\n";
-  const files = new Map(
-    examples('README.md').map((code, i) => [
-      join(ROOT, `readme-example-${i}.ts`).replace(/\\/g, '/'),
-      /^import /m.test(code) ? code : context + code
-    ])
-  );
+  const path = (name: string): string => join(ROOT, name).replace(/\\/g, '/');
+  const files = new Map(examples('README.md').map((code, i) => [path(`readme-example-${i}.ts`), code]));
   assert.ok(files.size >= 3);
+  // What an example takes from the ones before it, or from the text around it.
+  files.set(
+    path('readme-context.d.ts'),
+    `import type { IncomingMessage, WhatsAppClient } from 'waseel';
+declare global {
+  const client: WhatsAppClient;
+  const to: string;
+  const message: IncomingMessage;
+  const incomingMessageId: string;
+}`
+  );
   const options: ts.CompilerOptions = {
     // What `tsc --init` turns on in a new project.
     strict: true,
@@ -43,6 +47,7 @@ test('README examples pass the type checker', () => {
     exactOptionalPropertyTypes: true,
     verbatimModuleSyntax: true,
     isolatedModules: true,
+    moduleDetection: ts.ModuleDetectionKind.Force, // an example without imports is a module too
     noEmit: true,
     skipLibCheck: true,
     target: ts.ScriptTarget.ES2022,

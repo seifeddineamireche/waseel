@@ -137,8 +137,8 @@ export interface IncomingMediaFields {
   /** Document only. */
   filename: string | undefined;
   /**
-   * Download address (`url`). It may be missing, needs the access token, and works for 5 minutes only,
-   * so keep `mediaId` to get a new one.
+   * Download address (`url`). It may be missing, needs the access token, and works for 5 minutes only.
+   * WhatsAppClient.downloadMedia(message) handles all of that. To download later, keep `mediaId`.
    * https://developers.facebook.com/documentation/business-messaging/whatsapp/business-phone-numbers/media
    */
   url: string | undefined;

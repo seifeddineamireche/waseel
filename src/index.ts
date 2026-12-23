@@ -3,6 +3,15 @@ export { getHeader, safeEqual } from './http.js';
 export type { FetchOptions, HeadersSource, RawBody, ValueReader } from './http.js';
 export * from './phone.js';
 export * from './client.js';
+export type {
+  DownloadMediaOptions,
+  DownloadedMedia,
+  MediaInfo,
+  MediaSource,
+  MediaTransferOptions,
+  UploadMediaInput,
+  UploadedMedia
+} from './media.js';
 export * from './webhook.js';
 export * from './arabic.js';
 export * from './window.js';

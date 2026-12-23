@@ -171,17 +171,44 @@ await client.markAsRead(incomingMessageId, { typingIndicator: true });
 
 - The methods are:
   - `sendText`, `sendTemplate`, `sendButtons` (1 to 3 reply buttons) and `sendList`;
-  - `sendMedia` (image, video, audio, document or sticker, by uploaded media `id` or a public `link`). Meta keeps a linked file for 10 minutes, so give a file that changes a new link. With `voice: true` an audio file is sent as a voice message, and must be Ogg with the OPUS codec;
+  - `sendMedia` (image, video, audio, document or sticker, by the `id` of an [uploaded file](#files) or a public `link`). Meta keeps a linked file for 10 minutes, so give a file that changes a new link. With `voice: true` an audio file is sent as a voice message, and must be Ogg with the OPUS codec;
   - `sendLocation`, `sendReaction` and `markAsRead`, which returns nothing and also marks the earlier messages of the chat.
 - Every send returns `{ messageId, waId, raw }`, and for some templates `messageStatus`, which says when Meta holds the message back to judge a new template. Match `messageId` with the `id` in `events.statuses` to follow the delivery.
 - Pass `replyTo` with a message id to send a message as a reply: in the third argument of `sendText` and `sendTemplate`, and in the input object of the others. WhatsApp does not show the quoted message above a template, and a reaction cannot be a reply.
 - `to` goes through `normalizePhone()` with no default country, so pass full international numbers. It is sent with a plus sign, because Meta puts the country code of your business number in front of a number without one.
 - The limits documented by Meta are checked before anything is sent: text 4096 characters, button title 20, at most 10 list rows, caption 1024 and the rest. A `MessageInputError` lists every problem at once. The full table is exported as `MESSAGE_LIMITS`. Two things are sent as given, because waseel cannot judge them:
   - the `components` of a template, whose limits depend on the approved text. They are typed for every kind of template Meta documents, such as coupons, carousels and one-time passwords. Percent-encode the value of a link button yourself (`encodeURIComponent`);
-  - the format and size of a media file: see Meta's [supported media types](https://developers.facebook.com/documentation/business-messaging/whatsapp/business-phone-numbers/media#supported-media-types).
+  - the format of a media file: see Meta's [supported media types](https://developers.facebook.com/documentation/business-messaging/whatsapp/business-phone-numbers/media#supported-media-types).
 - The default Graph API version is `DEFAULT_GRAPH_API_VERSION`. Set `apiVersion` to pin another one. A request is given up after 30 seconds, or the `timeoutMs` you set, and `fetch` takes your own implementation, for a proxy for example.
 - If your token reaches more than one Messaging account of the number, set `messagingAccountId` in the client options, so that Meta [charges the right one](https://developers.facebook.com/documentation/business-messaging/whatsapp/account-model-evolution/messaging). Leave it out otherwise.
 - The client never returns a fake result: a 2xx answer without a message id throws `WhatsAppApiError`. The access token is kept in a private field and never appears in errors, results or `JSON.stringify(client)`, even when the answer quotes it.
+
+### Files
+
+```ts
+import { readFile, writeFile } from 'node:fs/promises';
+
+// Upload once and send many times: Meta keeps the file for 30 days.
+const { id } = await client.uploadMedia({
+  data: await readFile('menu.pdf'),
+  mimeType: 'application/pdf',
+  filename: 'menu.pdf'
+});
+await client.sendMedia(to, { type: 'document', id, filename: 'menu.pdf', caption: 'قائمة الطعام' });
+
+// Download what a user sent you. `message` is one of events.messages.
+if (message.type === 'image') {
+  const { data, mimeType } = await client.downloadMedia(message);
+  if (mimeType === 'image/jpeg') await writeFile(`${message.mediaId}.jpg`, data);
+}
+```
+
+- `downloadMedia` takes an incoming image, video, audio, document or sticker message, or a media id. Meta keeps incoming files for 7 days. The address in a message works for 5 minutes, and after that waseel asks for a new one.
+- The file is held in memory. One larger than `maxBytes` is refused while it arrives. The default is 100 MB, the most that Meta lets a user send.
+- The type, the content and the `filename` of an incoming file are chosen by its sender. Never use `filename` as a path on your server.
+- The access token goes with every download, so waseel only contacts `lookaside.fbsbx.com`, the media host in Meta's documentation, and the host of your `baseUrl`. For a file anywhere else it throws a `ConfigurationError` that names the host. If you trust that host, list it in the client option `mediaHosts`.
+- An upload over Meta's size for its type is refused before it starts: 5 MB for an image, 16 MB for audio and video, 100 MB for anything else.
+- `getMedia(id)` returns the address, type and size of a file, and `deleteMedia(id)` deletes it. A large file on a slow connection can need more than the usual 30 seconds: pass `{ timeoutMs }` after the file or the message.
 
 ## Webhooks
 
@@ -245,14 +272,14 @@ A send that succeeds means that Meta accepted the message, not that it was deliv
 
 - The webhook check fails closed: a blank app secret or verify token throws `ConfigurationError`, and a missing, malformed or wrong signature is rejected.
 - Verify the signature on the raw body, then parse that same body. Never parse and re-serialize first.
-- The access token is sent only to the Graph API host, or the `baseUrl` you set. Redirects are not followed. Never log the token, and do not log `WhatsAppApiError.body` blindly, since it can contain phone numbers.
+- The access token is sent only to the Graph API host, or the `baseUrl` you set, and to Meta's media host when you [download a file](#files). Redirects are not followed. Never log the token, and do not log `WhatsAppApiError.body` blindly, since it can contain phone numbers.
 - Webhooks can arrive more than once. Deduplicate before you act (see [Webhooks](#webhooks)).
 - Keep the access token and app secret on your server. See [SECURITY.md](SECURITY.md) to report a vulnerability.
 
 ## Limits
 
 - Not yet tested against a live WhatsApp Business account. The requests and webhook checks follow Meta's public documentation, and the tests use mock responses and payloads shaped like the documented examples. Expect differences until someone runs it against a real account, and please report them.
-- No sending to groups. No media upload or download (you can send media by id or link, but waseel does not fetch media from an incoming message), no template management, no Flows, no catalog or commerce messages.
+- No sending to groups, no template management, no Flows, no catalog or commerce messages.
 - The Graph API version is a default that you can override. Meta retires old versions over time.
 - Not on npm yet.
 

@@ -12,6 +12,8 @@ export interface JsonRequest {
   token?: string;
   /** Serialized with JSON.stringify. */
   body?: unknown;
+  /** Sent in place of `body`, as multipart/form-data. */
+  form?: FormData;
 }
 
 export interface JsonResponse {
@@ -72,26 +74,30 @@ function transportError(err: unknown, timedOutAfter: number | undefined, token: 
 }
 
 /**
- * Sends one JSON request and returns the status and body for any HTTP status. Throws
- * WhatsAppApiError with status 0 when there is no response (network error or timeout, including a
- * timeout while the body is read). Redirects are not followed, so the access token never goes to
- * another host.
+ * Sends one request and lets `read` take the answer. Throws WhatsAppApiError with status 0 when there
+ * is no complete answer (network error or timeout, including a timeout while the body is read).
+ * Redirects are not followed, so the access token never goes to another host.
  */
-export async function requestJson(request: JsonRequest, options: ResolvedFetchOptions): Promise<JsonResponse> {
-  const headers: Record<string, string> = { Accept: 'application/json', ...request.headers };
-  if (request.token !== undefined) headers['Authorization'] = `Bearer ${request.token}`;
-  if (request.body !== undefined) headers['Content-Type'] = 'application/json';
-  const content = request.body === undefined ? {} : { body: JSON.stringify(request.body) };
+async function exchange<T>(
+  url: string,
+  init: { method: string; headers: Record<string, string>; body?: string | FormData },
+  token: string | undefined,
+  options: ResolvedFetchOptions,
+  read: (response: Response) => Promise<T>
+): Promise<T> {
+  const headers = token === undefined ? init.headers : { ...init.headers, Authorization: `Bearer ${token}` };
   const { fetch: send, timeoutMs } = options; // called without a receiver, which some native fetches refuse
   const signal = AbortSignal.timeout(timeoutMs);
-  let response: Response;
-  let text: string;
   try {
-    response = await send(request.url, { method: request.method, headers, ...content, redirect: 'manual', signal });
-    text = withoutToken(await response.text(), request.token);
+    return await read(await send(url, { ...init, headers, redirect: 'manual', signal }));
   } catch (err) {
-    throw transportError(err, signal.aborted ? timeoutMs : undefined, request.token);
+    if (err instanceof WhatsAppApiError) throw err;
+    throw transportError(err, signal.aborted ? timeoutMs : undefined, token);
   }
+}
+
+async function readJson(response: Response, token: string | undefined): Promise<JsonResponse> {
+  const text = withoutToken(await response.text(), token);
   let body: unknown;
   try {
     body = JSON.parse(text);
@@ -102,6 +108,47 @@ export async function requestJson(request: JsonRequest, options: ResolvedFetchOp
     throw new WhatsAppApiError(response.status, `unexpected redirect (HTTP ${response.status})`, { body: body ?? text });
   }
   return { status: response.status, body, text };
+}
+
+/** Sends one request and returns the status and the JSON body for any HTTP status. Throws as `exchange` does. */
+export async function requestJson(request: JsonRequest, options: ResolvedFetchOptions): Promise<JsonResponse> {
+  const init: Parameters<typeof exchange>[1] = {
+    method: request.method,
+    headers: { Accept: 'application/json', ...request.headers }
+  };
+  if (request.body !== undefined) {
+    init.headers['Content-Type'] = 'application/json';
+    init.body = JSON.stringify(request.body);
+  }
+  if (request.form !== undefined) init.body = request.form; // fetch adds the Content-Type, with the boundary
+  return exchange(request.url, init, request.token, options, (response) => readJson(response, request.token));
+}
+
+/** Downloads a file into memory. A refusal, or a file of more than `maxBytes`, is a WhatsAppApiError. */
+export async function requestBytes(
+  url: string,
+  token: string,
+  maxBytes: number,
+  options: ResolvedFetchOptions
+): Promise<{ data: Uint8Array; mimeType: string | undefined }> {
+  return exchange(url, { method: 'GET', headers: {} }, token, options, async (response) => {
+    if (!response.ok) throw graphError(await readJson(response, token));
+    const chunks: Uint8Array[] = [];
+    let size = 0;
+    for await (const chunk of response.body ?? []) {
+      size += chunk.byteLength;
+      // Leaving the loop ends the download.
+      if (size > maxBytes) throw new WhatsAppApiError(response.status, `the file is larger than ${maxBytes} bytes`);
+      chunks.push(chunk);
+    }
+    const data = new Uint8Array(size);
+    let offset = 0;
+    for (const chunk of chunks) {
+      data.set(chunk, offset);
+      offset += chunk.byteLength;
+    }
+    return { data, mimeType: response.headers.get('content-type') ?? undefined };
+  });
 }
 
 /**

@@ -1,0 +1,134 @@
+import { types } from 'node:util';
+import { ConfigurationError, MessageInputError } from './errors.js';
+
+/*
+ * Media of the Cloud API: upload, look up, download and delete.
+ * https://developers.facebook.com/documentation/business-messaging/whatsapp/business-phone-numbers/media
+ */
+
+/** A file to upload. */
+export interface UploadMediaInput {
+  /** The content of the file, such as the Buffer that readFile() gives. */
+  data: Uint8Array | ArrayBuffer | Blob;
+  /**
+   * MIME type of the content, such as `image/jpeg`. Meta lists the types it supports:
+   * https://developers.facebook.com/documentation/business-messaging/whatsapp/business-phone-numbers/media#supported-media-types
+   */
+  mimeType: string;
+  /** Name of the file, with the extension of its type, such as `menu.pdf`. */
+  filename: string;
+}
+
+export interface UploadedMedia {
+  /** Give it to sendMedia as `id`. Meta keeps the file for 30 days. */
+  id: string;
+  /** The parsed response body. */
+  raw: unknown;
+}
+
+/** What Meta knows about a media id. It can be given to downloadMedia as it is. */
+export interface MediaInfo {
+  mediaId: string;
+  /** Download address. It works for 5 minutes, and only with the access token. */
+  url: string;
+  mimeType: string | undefined;
+  /** SHA-256 hash of the file, as received. */
+  sha256: string | undefined;
+  /** In bytes. */
+  fileSize: number | undefined;
+  /** The parsed response body. */
+  raw: unknown;
+}
+
+/** An incoming image, video, audio, document or sticker message, or the result of getMedia. */
+export interface MediaSource {
+  mediaId: string;
+  url?: string | undefined;
+}
+
+export interface MediaTransferOptions {
+  /** Timeout of the upload or download in milliseconds, in place of the client's `timeoutMs`: a large file can take longer. */
+  timeoutMs?: number | undefined;
+}
+
+export interface DownloadMediaOptions extends MediaTransferOptions {
+  /** Refuse a larger file. Default: 104857600 (100 MB), the most that Meta lets a user send. */
+  maxBytes?: number | undefined;
+}
+
+export interface DownloadedMedia {
+  data: Uint8Array;
+  /** The `Content-Type` of the answer. */
+  mimeType: string | undefined;
+}
+
+/** The page gives sizes in MB without defining the unit. This is the larger reading, so no file that Meta accepts is refused. */
+const MB = 1024 * 1024;
+/** Largest file of each kind, in MB. Any other type is a document. */
+const MAX_UPLOAD_MB = new Map([
+  ['image', 5],
+  ['audio', 16],
+  ['video', 16]
+]);
+const MAX_DOCUMENT_MB = 100;
+export const DEFAULT_MAX_DOWNLOAD_BYTES = 100 * MB;
+
+/** The host in every media URL of Meta's webhook pages, such as `webhooks/reference/messages/image`. */
+const META_MEDIA_HOST = 'lookaside.fbsbx.com';
+
+/** The parts of an upload request, or MessageInputError with every problem of the input. */
+export function uploadForm(input: UploadMediaInput): FormData {
+  const { data, mimeType, filename } = (input ?? {}) as Partial<UploadMediaInput>;
+  const issues: string[] = [];
+  let size: number | undefined;
+  if (data instanceof Blob) size = data.size;
+  else if (types.isUint8Array(data) || types.isAnyArrayBuffer(data)) size = data.byteLength;
+  if (size === undefined) issues.push('data must be a Uint8Array (such as a Buffer), an ArrayBuffer or a Blob');
+  if (size === 0) issues.push('data is empty');
+  if (typeof mimeType !== 'string' || !/^[a-z]+\/[\w.+-]+(?:\s*;[\x20-\x7E]*)?$/i.test(mimeType)) {
+    issues.push('mimeType must be a MIME type such as image/jpeg');
+  } else {
+    const max = MAX_UPLOAD_MB.get(mimeType.toLowerCase().split('/')[0] as string) ?? MAX_DOCUMENT_MB;
+    if (size !== undefined && size > max * MB) issues.push(`data is ${size} bytes, the maximum for ${mimeType} is ${max} MB`);
+  }
+  if (typeof filename !== 'string' || filename.trim() === '') issues.push('filename is required');
+  if (issues.length > 0) throw new MessageInputError(issues);
+  const form = new FormData();
+  form.append('messaging_product', 'whatsapp');
+  // The page lists `type` as required, and its example gives the type only with the file. So both.
+  form.append('type', mimeType as string);
+  form.append('file', new Blob([data as Uint8Array<ArrayBuffer>], { type: mimeType as string }), filename as string);
+  return form;
+}
+
+/** A media id becomes part of a URL path, so it may not hold "/", "." or "?". */
+export function checkMediaId(mediaId: unknown): string {
+  if (typeof mediaId === 'string' && /^[\w-]+$/.test(mediaId)) return mediaId;
+  throw new MessageInputError(['mediaId must be the id of the media: letters, digits, - and _ only']);
+}
+
+/** The origins that may receive the access token in a download. */
+export function mediaOrigins(baseUrl: string, mediaHosts: unknown): Set<string> {
+  const origins = new Set([`https://${META_MEDIA_HOST}`, new URL(baseUrl).origin]);
+  if (mediaHosts === undefined) return origins;
+  if (!Array.isArray(mediaHosts)) throw new ConfigurationError('mediaHosts must be a list of host names');
+  for (const host of mediaHosts) {
+    const url = typeof host === 'string' && URL.canParse(`https://${host}`) ? new URL(`https://${host}`) : undefined;
+    if (url === undefined || url.host !== host.toLowerCase()) {
+      throw new ConfigurationError('mediaHosts must be a list of host names, such as "media.example.com"');
+    }
+    origins.add(url.origin);
+  }
+  return origins;
+}
+
+/** The request carries the access token, so an address anywhere else is refused. The error names only the host. */
+export function checkMediaUrl(url: string, origins: Set<string>): void {
+  if (!URL.canParse(url)) throw new MessageInputError(['the media url is not a valid URL']);
+  const { origin } = new URL(url);
+  if (!origins.has(origin)) {
+    throw new ConfigurationError(
+      `the media is on ${origin}, which does not get the access token: add its host to mediaHosts if you trust it`
+    );
+  }
+}

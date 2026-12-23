@@ -5,10 +5,11 @@
 First release. Not published to npm yet, and not yet tested against a live WhatsApp Business account.
 
 - `WhatsAppClient`: send text, template, interactive button and list, media, location and reaction messages, and mark a message as read, through the official WhatsApp Cloud API. Messages are validated against the documented limits before anything is sent, and the recipient is always sent with a plus sign, as Meta recommends.
+- Media: `uploadMedia()`, `getMedia()`, `downloadMedia()` and `deleteMedia()`. `downloadMedia()` takes an incoming message as it is, gets a new address when the one in the message has expired, and stops at `maxBytes`.
 - Webhooks: `verifySubscription()` for the verification request, `verifySignature()` for `X-Hub-Signature-256`, `parseWebhook()` for incoming messages and statuses, and `verifyWebhook()` which does the signature check and the parsing on the same raw body. They take plain objects, as Node and Express give them, or the `Headers`, `URLSearchParams` and `ArrayBuffer` of a Fetch request. A blank secret or token is a configuration error, never a pass. Messages also carry the group they were written in, whether they were forwarded, and the ad or catalog product they came from, and statuses of a group message say which participant they are about.
 - `normalizePhone()`: digits-only international numbers, with Arabic-Indic and Persian digits accepted. A national 0 left after the country code (`+213 0550123456`) is dropped, except in countries where it is part of the number, and `nationalNumberLength` accepts national numbers typed without their 0.
 - `normalizeArabic()`, `matchKeywords()` and `createKeywordRouter()` for keyword matching in Arabic bots, with an opt-in `attachedLetters` for words written with و, ف, ب, ل or ال in front.
 - `isWithinServiceWindow()` and `serviceWindowEndsAt()` for the 24-hour customer service window.
 - Typed errors: `ConfigurationError`, `MessageInputError`, `WhatsAppApiError` (with `status`, 0 when there was no complete answer, plus `code`, `subcode`, `details` and `fbtraceId`) and `WebhookVerificationError`.
-- Zero runtime dependencies. Requests are never redirected, so the access token is sent only to the Graph API host (or the `baseUrl` you set).
-- Not included: media upload and download, template management, Flows, catalog and commerce.
+- Zero runtime dependencies. Requests are never redirected, so the access token is sent only to the Graph API host (or the `baseUrl` you set) and, for downloads, to Meta's media host or one you list in `mediaHosts`.
+- Not included: template management, Flows, catalog and commerce.

@@ -25,8 +25,9 @@ export interface NormalizePhoneOptions {
 
 // Arabic-Indic digits (U+0660-U+0669) and Extended Arabic-Indic / Persian digits (U+06F0-U+06F9).
 const NON_ASCII_DIGIT_RX = /[\u0660-\u0669\u06F0-\u06F9]/g;
-// Invisible direction marks that appear when a number is pasted from right-to-left text.
-const DIRECTION_MARKS_RX = /[\u200E\u200F\u061C\u202A-\u202E\u2066-\u2069]/g;
+// Characters that show nothing, such as the direction marks in a number copied from right-to-left text
+// and the zero-width space of web pages.
+const INVISIBLE_RX = /\p{Default_Ignorable_Code_Point}/gu;
 // After digit mapping, only digits and common separators may remain.
 const ALLOWED_RX = /^\+?[0-9\s\-().\u00A0]*$/;
 /** Far more than any way of writing 15 digits. It keeps the work on a hostile input small. */
@@ -170,7 +171,7 @@ export function normalizePhone(input: string, options: NormalizePhoneOptions = {
   const defaultCode = options.defaultCountryCode;
   const nationalLengths = checkOptions(options);
 
-  const text = toAsciiDigits(input.replace(DIRECTION_MARKS_RX, ''))
+  const text = toAsciiDigits(input.replace(INVISIBLE_RX, ''))
     .replace(/\p{Pd}/gu, '-') // the other dashes, common in numbers copied from a page or a document
     .trim()
     .replace(/^\(\s*\+/, '+('); // (+966) 50 123 4567

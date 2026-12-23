@@ -182,6 +182,31 @@ test('requestJson: the token is sent as a bearer token and kept out of the answe
   // A short token, as in a test, must not blank out ordinary words.
   const short = mockFetch(() => json({ error: { message: 'Invalid OAuth access token.' } }, 401));
   assert.equal((await requestJson({ ...request, token: 'token' }, short.options)).text, '{"error":{"message":"Invalid OAuth access token."}}');
+  const failing = mockFetch(() => {
+    throw new TypeError('fetch failed');
+  });
+  await assert.rejects(requestJson({ ...request, token: 't' }, failing.options), /request failed: fetch failed/);
+});
+
+test('requestJson: a timeout is still named when the error quotes the token', async () => {
+  const token = 'EAAJB1x2y3z4';
+  const fetchImpl = ((_url: string | URL | Request, init?: RequestInit) =>
+    new Promise<Response>((_resolve, reject) => {
+      init?.signal?.addEventListener('abort', () => reject(Object.assign(new Error('aborted'), { headers: init.headers })));
+    })) as typeof fetch;
+  const keepAlive = setInterval(() => {}, 1000);
+  try {
+    await assert.rejects(
+      requestJson({ method: 'GET', url: URL_X, headers: {}, token }, { fetch: fetchImpl, timeoutMs: 20 }),
+      (err: unknown) => {
+        assert.match(String(err), /timed out after 20 ms/);
+        assert.ok(!inspect(err, { depth: 20, showHidden: true }).includes(token));
+        return true;
+      }
+    );
+  } finally {
+    clearInterval(keepAlive);
+  }
 });
 
 test('requestJson: a request that never answers is aborted by timeoutMs', async () => {

@@ -52,21 +52,23 @@ export function resolveFetchOptions(options: FetchOptions): ResolvedFetchOptions
 /** Shorter tokens are not real, and one such as "token" in a test would blank out ordinary words. */
 const MIN_TOKEN_LENGTH = 10;
 
-/** Text from the server without the access token, which Meta quotes when it is malformed. */
-function withoutToken(text: string, token: string | undefined): string {
-  return token === undefined || token.length < MIN_TOKEN_LENGTH ? text : text.replaceAll(token, '[access token]');
+function quotesToken(text: string, token: string | undefined): token is string {
+  return token !== undefined && token.length >= MIN_TOKEN_LENGTH && text.includes(token);
 }
 
-/** A failure before a complete answer. Dropped when it quotes the token, as some fetch implementations do. */
+/** Text from the server without the access token, which Meta quotes when it is malformed. */
+function withoutToken(text: string, token: string | undefined): string {
+  return quotesToken(text, token) ? text.replaceAll(token, '[access token]') : text;
+}
+
+/** A failure before a complete answer. Left out when it quotes the token, as errors of some fetch implementations do. */
 function transportError(err: unknown, timedOutAfter: number | undefined, token: string | undefined): WhatsAppApiError {
-  const message = `request failed: ${(err as Error | null)?.message ?? String(err)}`;
-  if (token !== undefined && (message + inspect(err, { depth: 5, customInspect: false })).includes(token)) {
-    return new WhatsAppApiError(0, 'request failed (details withheld because they contained the access token)');
-  }
-  if (timedOutAfter !== undefined) {
-    return new WhatsAppApiError(0, `request timed out after ${timedOutAfter} ms`, {}, { cause: err });
-  }
-  return new WhatsAppApiError(0, message, {}, { cause: err });
+  const reason = (err as Error | null)?.message ?? String(err);
+  const leaks = quotesToken(reason + inspect(err, { depth: 5, customInspect: false }), token);
+  let message = `request failed: ${reason}`;
+  if (leaks) message = 'request failed (details withheld because they contained the access token)';
+  if (timedOutAfter !== undefined) message = `request timed out after ${timedOutAfter} ms`;
+  return new WhatsAppApiError(0, message, {}, leaks ? undefined : { cause: err });
 }
 
 /**

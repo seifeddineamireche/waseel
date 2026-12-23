@@ -33,8 +33,10 @@ test('normalizePhone: Persian digits', () => {
   assert.equal(normalizePhone('۰۰۹۶۶۵۰۱۲۳۴۵۶۷'), '966501234567');
 });
 
-test('normalizePhone: direction marks from pasted text are ignored', () => {
+test('normalizePhone: invisible characters from pasted text are ignored', () => {
   assert.equal(normalizePhone('\u200E+966 50 123 4567\u200F'), '966501234567');
+  // Zero-width space, byte order mark and soft hyphen.
+  assert.equal(normalizePhone('\uFEFF+966\u200B50\u00AD1234567'), '966501234567');
 });
 
 test('normalizePhone: national number with defaultCountryCode drops the leading 0', () => {

@@ -22,6 +22,12 @@ test('normalizeArabic: folds ى ة ؤ ئ', () => {
   assert.equal(normalizeArabic('رئيس'), 'رييس');
 });
 
+test('normalizeArabic: folds the Persian ی and ک that some keyboards type', () => {
+  assert.equal(normalizeArabic('فی کم'), normalizeArabic('في كم'));
+  const route = createKeywordRouter([{ id: 'price', keywords: ['كم'] }]);
+  assert.equal(route('کم السعر')?.rule.id, 'price');
+});
+
 test('normalizeArabic: Arabic-Indic and Persian digits become 0-9', () => {
   assert.equal(normalizeArabic('طلب ٠١٢٣٤٥٦٧٨٩ و ۰۱۲۳۴۵۶۷۸۹'), 'طلب 0123456789 و 0123456789');
 });
@@ -166,4 +172,69 @@ test('createKeywordRouter: the error lists every problem', () => {
     (err: unknown) =>
       err instanceof ConfigurationError && err.message.includes('rule 0') && err.message.includes('rule 1')
   );
+});
+
+const ATTACHED = (keyword: string, match?: KeywordRule['match']): KeywordRule[] => [
+  { id: 'k', keywords: [keyword], attachedLetters: true, ...(match ? { match } : {}) }
+];
+
+test('attachedLetters: off by default, so an attached letter still hides the keyword', () => {
+  const rules: KeywordRule[] = [{ id: 'k', keywords: ['السعر', 'سعر'] }];
+  for (const text of ['والسعر؟', 'بالسعر', 'للسعر', 'بسعر']) assert.equal(matchKeywords(text, rules), undefined, text);
+});
+
+test('attachedLetters: a keyword with its article matches after و ف ب ل', () => {
+  for (const text of ['السعر', 'والسعر؟', 'فالسعر', 'بالسعر', 'للسعر', 'وبالسعر', 'وللسعر', 'كم وَالسِّعر اليوم']) {
+    assert.equal(matchKeywords(text, ATTACHED('السعر'))?.rule.id, 'k', text);
+  }
+  // The keyword is not shortened: without the article it is another word.
+  assert.equal(matchKeywords('سعر', ATTACHED('السعر')), undefined);
+});
+
+test('attachedLetters: a keyword without the article also matches with it', () => {
+  for (const text of ['سعر', 'السعر', 'بسعر', 'لسعر', 'وسعر', 'فسعر', 'وبسعر', 'والسعر', 'بالسعر', 'للسعر', 'وللسعر']) {
+    assert.equal(matchKeywords(text, ATTACHED('سعر'))?.rule.id, 'k', text);
+  }
+});
+
+test('attachedLetters: a keyword is still not matched inside another word', () => {
+  for (const text of ['اسعار', 'مسعر', 'سعرها', 'السعرات', 'يسعر', 'ببسعر', 'اللسعر', 'الوسعر']) {
+    assert.equal(matchKeywords(text, ATTACHED('سعر')), undefined, text);
+  }
+});
+
+test('attachedLetters: ل before a word that starts with ل', () => {
+  assert.equal(matchKeywords('للبن', ATTACHED('اللبن'))?.rule.id, 'k');
+  assert.equal(matchKeywords('وللبن', ATTACHED('اللبن'))?.rule.id, 'k');
+  assert.equal(matchKeywords('للبن', ATTACHED('لبن'))?.rule.id, 'k');
+  assert.equal(matchKeywords('الحمد لله', ATTACHED('الله'))?.rule.id, 'k');
+});
+
+test('attachedLetters: in a phrase only the first word can carry them', () => {
+  assert.equal(matchKeywords('وساعات العمل؟', ATTACHED('ساعات العمل'))?.rule.id, 'k');
+  assert.equal(matchKeywords('سؤال عن الساعات العمل', ATTACHED('ساعات العمل'))?.rule.id, 'k');
+  assert.equal(matchKeywords('ساعات بالعمل', ATTACHED('ساعات العمل')), undefined);
+  assert.equal(matchKeywords('وساعات', ATTACHED('ساعات العمل')), undefined);
+});
+
+test('attachedLetters: exact and prefix modes keep their position rule', () => {
+  assert.equal(matchKeywords('والسعر؟', ATTACHED('سعر', 'exact'))?.rule.id, 'k');
+  assert.equal(matchKeywords('والسعر كم', ATTACHED('سعر', 'exact')), undefined);
+  assert.equal(matchKeywords('والسعر كم', ATTACHED('سعر', 'prefix'))?.rule.id, 'k');
+  assert.equal(matchKeywords('كم السعر', ATTACHED('سعر', 'prefix')), undefined);
+});
+
+test('attachedLetters: works in front of a Latin word, and on short keywords matches greetings too', () => {
+  assert.equal(matchKeywords('باقة الـVIP', ATTACHED('vip'))?.rule.id, 'k');
+  // Documented: this is why the option is a poor fit for a word as short as "كم".
+  assert.equal(matchKeywords('بكم هذا', ATTACHED('كم'))?.rule.id, 'k');
+  assert.equal(matchKeywords('مرحبا بكم', ATTACHED('كم'))?.rule.id, 'k');
+});
+
+test('createKeywordRouter: attachedLetters works the same and must be a boolean', () => {
+  const route = createKeywordRouter(ATTACHED('السعر'));
+  assert.equal(route('وللسعر')?.keyword, 'السعر');
+  assert.equal(route('الأسعار'), undefined);
+  const bad = { id: 'a', keywords: ['x'], attachedLetters: 'yes' } as unknown as KeywordRule;
+  assert.throws(() => createKeywordRouter([bad]), /attachedLetters must be true or false/);
 });

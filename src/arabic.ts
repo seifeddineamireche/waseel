@@ -14,7 +14,8 @@ const PUNCT_RX = /[^\p{L}\p{M}\p{N}\s]/gu;
  * 1. NFKC (also turns Arabic presentation forms into base letters).
  * 2. Removes invisible characters (soft hyphen, zero-width, direction marks, BOM).
  * 3. Removes diacritics U+064B-U+065F and U+0670, and tatweel U+0640.
- * 4. Folds alef variants أ إ آ ٱ to ا; ى to ي; ة to ه; ؤ to و; ئ to ي.
+ * 4. Folds alef variants أ إ آ ٱ to ا; ى to ي; ة to ه; ؤ to و; ئ to ي; and the Persian letters
+ *    ی and ک, which some keyboards type in Arabic text, to ي and ك.
  * 5. Turns Arabic-Indic (U+0660-U+0669) and Persian (U+06F0-U+06F9) digits into 0-9.
  * 6. Lower-cases (Latin letters and any other cased script).
  * 7. Replaces every other character that is not a letter, mark, number or whitespace
@@ -34,6 +35,8 @@ export function normalizeArabic(text: string): string {
     .replace(/\u0629/g, '\u0647')
     .replace(/\u0624/g, '\u0648')
     .replace(/\u0626/g, '\u064A')
+    .replace(/\u06CC/g, '\u064A')
+    .replace(/\u06A9/g, '\u0643')
     .replace(DIGIT_RX, (ch) => {
       const code = ch.charCodeAt(0);
       return String(code >= 0x06f0 ? code - 0x06f0 : code - 0x0660);
@@ -59,6 +62,16 @@ export interface KeywordRule {
    * 'prefix': the message starts with the keyword, as whole words.
    */
   match?: KeywordMatchMode;
+  /**
+   * Also match the keyword when Arabic letters are written attached in front of it: و or ف ("and",
+   * "so"), then ب or ل ("with", "for"), then the article ال, where ل + ال is written لل. With this,
+   * "السعر" also matches "والسعر", "بالسعر" and "للسعر", and "سعر" matches those and "بسعر" too. For a
+   * phrase, the letters are allowed in front of its first word. Off by default.
+   *
+   * Leave it off for very short keywords: "كم" would also match "بكم" and "لكم", which are in
+   * "مرحبا بكم" and "شكرا لكم". List the forms you want instead.
+   */
+  attachedLetters?: boolean;
 }
 
 export interface KeywordMatch {
@@ -69,10 +82,34 @@ export interface KeywordMatch {
 
 const MODES: readonly string[] = ['word', 'exact', 'prefix'];
 
+// و, ف, then ب or ل, then ال, each one optional. ل + ال is written لل.
+const ATTACHED_RX = /^\u0648?\u0641?(?:\u0644\u0644|[\u0628\u0644]?(?:\u0627\u0644)?)$/;
+const ATTACHED_CONJUNCTION_RX = /^\u0648?\u0641?$/;
+
+/** Whether `word` is `keyword`, alone or with attached letters in front (see KeywordRule.attachedLetters). */
+function isWordWithAttachedLetters(word: string, keyword: string): boolean {
+  if (word.endsWith(keyword) && ATTACHED_RX.test(word.slice(0, word.length - keyword.length))) return true;
+  if (!keyword.startsWith('\u0627\u0644')) return false;
+  // A keyword with its article drops the ا after ل: للسعر. Before another ل one is dropped too: للبن, لله.
+  const noun = keyword.slice(2);
+  const joined = (noun.startsWith('\u0644') ? '\u0644' : '\u0644\u0644') + noun;
+  return word.endsWith(joined) && ATTACHED_CONJUNCTION_RX.test(word.slice(0, word.length - joined.length));
+}
+
 // Matching works on normalized strings split on single spaces, so the boundaries are spaces and
 // follow Unicode letters. No regex \b is used: it is ASCII-only and wrong for Arabic.
-function matchesNormalized(text: string, keyword: string, mode: KeywordMatchMode): boolean {
+function matchesNormalized(text: string, keyword: string, mode: KeywordMatchMode, attachedLetters: boolean): boolean {
   if (text === '' || keyword === '') return false;
+  if (attachedLetters) {
+    const words = text.split(' ');
+    const [first = '', ...rest] = keyword.split(' ');
+    const lastStart = mode === 'word' ? words.length - rest.length - 1 : 0;
+    if (mode === 'exact' && words.length !== rest.length + 1) return false;
+    for (let i = 0; i <= lastStart; i++) {
+      if (isWordWithAttachedLetters(words[i] ?? '', first) && rest.every((word, j) => words[i + 1 + j] === word)) return true;
+    }
+    return false;
+  }
   switch (mode) {
     case 'exact':
       return text === keyword;
@@ -93,8 +130,9 @@ export function matchKeywords(text: string, rules: KeywordRule[]): KeywordMatch 
   if (normalized === '') return undefined;
   for (const rule of rules) {
     const mode = rule.match ?? 'word';
+    const attachedLetters = rule.attachedLetters === true;
     for (const keyword of rule.keywords) {
-      if (matchesNormalized(normalized, normalizeArabic(keyword), mode)) return { rule, keyword };
+      if (matchesNormalized(normalized, normalizeArabic(keyword), mode, attachedLetters)) return { rule, keyword };
     }
   }
   return undefined;
@@ -103,12 +141,18 @@ export function matchKeywords(text: string, rules: KeywordRule[]): KeywordMatch 
 /**
  * Validates the rules once and returns a function that matches text against them (same behavior
  * as matchKeywords). Throws ConfigurationError for an empty or duplicate id, an empty keyword
- * list, a keyword that is empty after normalization, or an unknown match mode.
+ * list, a keyword that is empty after normalization, an unknown match mode, or an attachedLetters
+ * that is not a boolean.
  */
 export function createKeywordRouter(rules: KeywordRule[]): (text: string) => KeywordMatch | undefined {
   const problems: string[] = [];
   const seen = new Set<string>();
-  const compiled: { rule: KeywordRule; mode: KeywordMatchMode; keywords: { raw: string; normalized: string }[] }[] = [];
+  const compiled: {
+    rule: KeywordRule;
+    mode: KeywordMatchMode;
+    attachedLetters: boolean;
+    keywords: { raw: string; normalized: string }[];
+  }[] = [];
   if (!Array.isArray(rules)) throw new ConfigurationError('Invalid keyword rules: rules must be an array');
   for (const [index, rule] of rules.entries()) {
     const label = `rule ${index}`;
@@ -121,6 +165,9 @@ export function createKeywordRouter(rules: KeywordRule[]): (text: string) => Key
     else seen.add(rule.id);
     const mode = rule.match ?? 'word';
     if (!MODES.includes(mode)) problems.push(`${label}: unknown match mode "${String(mode)}"`);
+    if (rule.attachedLetters !== undefined && typeof rule.attachedLetters !== 'boolean') {
+      problems.push(`${label}: attachedLetters must be true or false`);
+    }
     if (!Array.isArray(rule.keywords) || rule.keywords.length === 0) {
       problems.push(`${label}: keywords is empty`);
       continue;
@@ -131,7 +178,7 @@ export function createKeywordRouter(rules: KeywordRule[]): (text: string) => Key
       if (normalized === '') problems.push(`${label}: keyword "${String(raw)}" is empty after normalization`);
       keywords.push({ raw, normalized });
     }
-    compiled.push({ rule, mode, keywords });
+    compiled.push({ rule, mode, attachedLetters: rule.attachedLetters === true, keywords });
   }
   if (problems.length > 0) {
     throw new ConfigurationError(`Invalid keyword rules: ${problems.join('; ')}`);
@@ -139,9 +186,9 @@ export function createKeywordRouter(rules: KeywordRule[]): (text: string) => Key
   return (text: string): KeywordMatch | undefined => {
     const normalized = normalizeArabic(text);
     if (normalized === '') return undefined;
-    for (const { rule, mode, keywords } of compiled) {
+    for (const { rule, mode, attachedLetters, keywords } of compiled) {
       for (const keyword of keywords) {
-        if (matchesNormalized(normalized, keyword.normalized, mode)) return { rule, keyword: keyword.raw };
+        if (matchesNormalized(normalized, keyword.normalized, mode, attachedLetters)) return { rule, keyword: keyword.raw };
       }
     }
     return undefined;

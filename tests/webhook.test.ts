@@ -150,6 +150,7 @@ test('verifySubscription: each refusal says what is wrong', () => {
   assert.throws(() => verifySubscription({ ...good, 'hub.verify_token': 'other' }, 'my-token'), /verify token does not match/);
   assert.throws(() => verifySubscription({ ...good, 'hub.challenge': '' }, 'my-token'), /hub\.challenge is missing/);
   assert.throws(() => verifySubscription(good, ' '), /verifyToken must not be blank/);
+  assert.throws(() => verifySubscription(good, 1234 as never), { name: 'ConfigurationError', message: 'verifyToken must be a string' });
 });
 
 test('verifySubscription fails closed on a blank verify token', () => {
@@ -295,6 +296,9 @@ test('verifyWebhook: each refusal says what is wrong', () => {
   assert.throws(() => verifyWebhook({ body: '{}', headers: {} }, SECRET), /invalid or missing X-Hub-Signature-256/);
   assert.throws(() => verifyWebhook({ body: 'not json', headers: headers('{}') }, SECRET), /invalid or missing X-Hub-Signature-256/);
   assert.throws(() => verifyWebhook({ body: '{}', headers: {} }, ' '), /appSecret must not be blank/);
+  assert.throws(() => verifyWebhook({ body: '{}', headers: {} }, undefined as never), /appSecret must not be blank/);
+  // A secret manager whose answer was not awaited.
+  assert.throws(() => verifyWebhook({ body: '{}', headers: {} }, Promise.resolve('s') as never), { name: 'ConfigurationError', message: 'appSecret must be a string' });
   assert.throws(() => verifyWebhook({ body: null as unknown as string, headers: {} }, SECRET), /as received, got null/);
   assert.throws(() => verifyWebhook({ body: {} as unknown as string, headers: {} }, SECRET), /as received, got object/);
   assert.throws(() => verifyWebhook({ body: '{}', headers: headers('{}') }, SECRET), /not a WhatsApp Business Account webhook payload/);
@@ -310,6 +314,13 @@ test('verifyWebhook throws ConfigurationError on a blank secret', () => {
 });
 
 // ---- parseWebhook: envelope -----------------------------------------------------------------
+
+test('parseWebhook says so when it gets the raw body', () => {
+  const body = JSON.stringify(incoming({ type: 'text', text: { body: 'hi' } }));
+  for (const raw of [body, Buffer.from(body), new TextEncoder().encode(body).buffer]) {
+    assert.throws(() => parseWebhook(raw), { name: 'WebhookVerificationError', message: 'parseWebhook takes the object that JSON.parse gives, not the raw body' });
+  }
+});
 
 test('parseWebhook rejects an object that is not whatsapp_business_account', () => {
   assert.throws(() => parseWebhook({ object: 'page', entry: [] }), WebhookVerificationError);

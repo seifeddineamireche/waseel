@@ -3,8 +3,10 @@ import {
   checkNotRepeated,
   checkOptionalText,
   checkRequiredText,
+  checkSetting,
   entriesOf,
   fieldsOf,
+  inputOf,
   isBlank,
   optionsOf,
   requiredEntriesOf
@@ -475,7 +477,7 @@ export class WhatsAppClient {
   readonly #http: ResolvedFetchOptions;
 
   constructor(options: WhatsAppClientOptions) {
-    if (isBlank(options?.accessToken)) throw new ConfigurationError('accessToken is required');
+    checkSetting('accessToken', options?.accessToken);
     // The token is checked without being echoed: some fetch implementations quote an invalid header
     // value in their error message.
     if (!/^[\x21-\x7E]+$/.test(options.accessToken.trim())) {
@@ -485,8 +487,7 @@ export class WhatsAppClient {
     if (/["'\\]/.test(options.accessToken)) {
       throw new ConfigurationError('accessToken must not contain quotes or backslashes: check the variable or file it comes from');
     }
-    if (typeof options.phoneNumberId === 'number') throw new ConfigurationError('phoneNumberId must be a string');
-    if (isBlank(options.phoneNumberId)) throw new ConfigurationError('phoneNumberId is required');
+    checkSetting('phoneNumberId', options.phoneNumberId);
     // The id is placed in the URL path; digits only rules out "..", "/" and other path tricks.
     if (!/^[0-9]+$/.test(options.phoneNumberId.trim())) {
       throw new ConfigurationError(
@@ -494,7 +495,8 @@ export class WhatsAppClient {
       );
     }
     const apiVersion = String(options.apiVersion ?? DEFAULT_GRAPH_API_VERSION).trim();
-    if (!API_VERSION_PATTERN.test(apiVersion)) throw new ConfigurationError(`apiVersion must look like "v27.0", got "${apiVersion}"`);
+    // Without the value, which can be the token when two lines of an env file are mixed up.
+    if (!API_VERSION_PATTERN.test(apiVersion)) throw new ConfigurationError('apiVersion must look like "v27.0"');
     const baseUrl = checkBaseUrl(options.baseUrl ?? DEFAULT_GRAPH_BASE_URL);
     const { messagingAccountId } = options;
     if (messagingAccountId !== undefined && (isBlank(messagingAccountId) || !/^[0-9]+$/.test(messagingAccountId.trim()))) {
@@ -550,7 +552,7 @@ export class WhatsAppClient {
   async sendTemplate(to: string, template: TemplateMessage, opts: SendOptions = {}): Promise<SendResult> {
     const issues: string[] = [];
     const recipient = this.#recipient(to, issues);
-    template = fieldsOf(template);
+    template = inputOf(issues, template);
     opts = optionsOf(issues, opts);
     checkRequiredText(issues, 'template name', template.name, MESSAGE_LIMITS.templateName);
     if (!isBlank(template.name) && !TEMPLATE_NAME_PATTERN.test(template.name)) {
@@ -579,7 +581,7 @@ export class WhatsAppClient {
   async sendButtons(to: string, input: SendButtonsInput): Promise<SendResult> {
     const issues: string[] = [];
     const recipient = this.#recipient(to, issues);
-    input = fieldsOf(input);
+    input = inputOf(issues, input);
     checkRequiredText(issues, 'body', input.body, MESSAGE_LIMITS.buttonsBody);
     checkOptionalText(issues, 'footer', input.footer, MESSAGE_LIMITS.footer);
     if (typeof input.header === 'string' && isBlank(input.header)) issues.push('header must be a non-empty string');
@@ -607,7 +609,7 @@ export class WhatsAppClient {
   async sendUrlButton(to: string, input: SendUrlButtonInput): Promise<SendResult> {
     const issues: string[] = [];
     const recipient = this.#recipient(to, issues);
-    input = fieldsOf(input);
+    input = inputOf(issues, input);
     checkRequiredText(issues, 'body', input.body, MESSAGE_LIMITS.urlButtonBody);
     checkRequiredText(issues, 'buttonText', input.buttonText, MESSAGE_LIMITS.urlButtonText);
     if (typeof input.url !== 'string' || !isWebAddress(input.url)) {
@@ -630,7 +632,7 @@ export class WhatsAppClient {
   async sendLocationRequest(to: string, input: SendLocationRequestInput): Promise<SendResult> {
     const issues: string[] = [];
     const recipient = this.#recipient(to, issues);
-    input = fieldsOf(input);
+    input = inputOf(issues, input);
     checkRequiredText(issues, 'body', input.body, MESSAGE_LIMITS.locationRequestBody);
     checkSendOptions(issues, input);
     fail(issues);
@@ -646,7 +648,7 @@ export class WhatsAppClient {
   async sendContactRequest(to: string, input: SendContactRequestInput): Promise<SendResult> {
     const issues: string[] = [];
     const recipient = this.#recipient(to, issues);
-    input = fieldsOf(input);
+    input = inputOf(issues, input);
     checkRequiredText(issues, 'body', input.body);
     checkSendOptions(issues, input);
     fail(issues);
@@ -663,7 +665,7 @@ export class WhatsAppClient {
   async sendList(to: string, input: SendListInput): Promise<SendResult> {
     const issues: string[] = [];
     const recipient = this.#recipient(to, issues);
-    input = fieldsOf(input);
+    input = inputOf(issues, input);
     checkRequiredText(issues, 'body', input.body, MESSAGE_LIMITS.listBody);
     checkRequiredText(issues, 'buttonText', input.buttonText, MESSAGE_LIMITS.listButtonText);
     checkOptionalText(issues, 'header', input.header, MESSAGE_LIMITS.listHeaderText);
@@ -719,7 +721,7 @@ export class WhatsAppClient {
   async sendMedia(to: string, input: SendMediaInput): Promise<SendResult> {
     const issues: string[] = [];
     const recipient = this.#recipient(to, issues);
-    input = fieldsOf(input);
+    input = inputOf(issues, input);
     const types: OutgoingMediaType[] = ['image', 'video', 'audio', 'document', 'sticker'];
     const knownType = types.includes(input.type);
     if (!knownType) issues.push(`type must be one of ${types.join(', ')}`);
@@ -747,7 +749,7 @@ export class WhatsAppClient {
   async sendLocation(to: string, input: SendLocationInput): Promise<SendResult> {
     const issues: string[] = [];
     const recipient = this.#recipient(to, issues);
-    input = fieldsOf(input);
+    input = inputOf(issues, input);
     if (!Number.isFinite(input.latitude) || Math.abs(input.latitude) > 90) {
       issues.push('latitude must be a number between -90 and 90');
     }
@@ -770,7 +772,7 @@ export class WhatsAppClient {
   async sendContacts(to: string, input: SendContactsInput): Promise<SendResult> {
     const issues: string[] = [];
     const recipient = this.#recipient(to, issues);
-    input = fieldsOf(input);
+    input = inputOf(issues, input);
     const cards = requiredEntriesOf(issues, 'contacts', input.contacts, MESSAGE_LIMITS.contactsMax);
     const contacts = cards.map((contact, i) => contactCard(issues, contact, `contact ${i + 1}`));
     checkSendOptions(issues, input);
@@ -789,8 +791,8 @@ export class WhatsAppClient {
   async sendReaction(to: string, messageId: string, emoji: string): Promise<SendResult> {
     const issues: string[] = [];
     const recipient = this.#recipient(to, issues);
-    if (isBlank(messageId)) issues.push('messageId is required');
-    if (isBlank(emoji)) issues.push('emoji is required');
+    checkRequiredText(issues, 'messageId', messageId);
+    checkRequiredText(issues, 'emoji', emoji);
     fail(issues);
     return this.#send(recipient, 'reaction', { reaction: { message_id: messageId, emoji } });
   }
@@ -803,7 +805,7 @@ export class WhatsAppClient {
    */
   async markAsRead(messageId: string, opts: MarkAsReadOptions = {}): Promise<void> {
     const issues: string[] = [];
-    if (isBlank(messageId)) issues.push('messageId is required');
+    checkRequiredText(issues, 'messageId', messageId);
     const { typingIndicator } = optionsOf(issues, opts);
     fail(issues);
     const body: Record<string, unknown> = { messaging_product: 'whatsapp', status: 'read', message_id: messageId };
@@ -820,7 +822,8 @@ export class WhatsAppClient {
    * https://developers.facebook.com/documentation/business-messaging/whatsapp/business-phone-numbers/media#upload-media
    */
   async uploadMedia(file: UploadMediaInput, opts: MediaTransferOptions = {}): Promise<UploadedMedia> {
-    const res = await this.#call('POST', `${this.phoneNumberId}/media`, { encoded: await uploadBody(file) }, opts);
+    const { timeoutMs } = this.#httpFor(opts); // before the file is read, because the caller can change the object then
+    const res = await this.#call('POST', `${this.phoneNumberId}/media`, { encoded: await uploadBody(file) }, { timeoutMs });
     const id = asRecord(res.body)?.id;
     if (typeof id !== 'string' || id === '') throw incomplete(res, 'the API answered without the id of the media');
     return { id, raw: res.body };
@@ -880,7 +883,7 @@ export class WhatsAppClient {
         if (!(err instanceof WhatsAppApiError) || err.status !== 404) throw err;
       }
     }
-    return download((await this.#mediaInfo(mediaId, numberId, opts)).url);
+    return download((await this.#mediaInfo(mediaId, numberId, { timeoutMs: http.timeoutMs })).url);
   }
 
   /**

@@ -50,7 +50,10 @@ export class WhatsAppApiError extends WaseelError {
   readonly subcode: number | undefined;
   /** `error.fbtrace_id`, which Meta's support asks for. */
   readonly fbtraceId: string | undefined;
-  /** `error.error_data.details`: the likely reason, and often how to fix it. Also part of `message`. */
+  /**
+   * The likely reason, and often how to fix it: `error.error_data.details`, or `error.error_user_msg` when Meta
+   * gives only that. Also part of `message`.
+   */
   readonly details: string | undefined;
   /** The answer: parsed when it is JSON, else its text. It can hold phone numbers. */
   readonly body: unknown;

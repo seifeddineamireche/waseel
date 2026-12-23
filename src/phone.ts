@@ -198,6 +198,8 @@ export function normalizePhone(input: string, options: NormalizePhoneOptions = {
   if (typeof input !== 'string') {
     throw new MessageInputError(['phone number must be a string']);
   }
+  // Not for a number, which is the index in `numbers.map(normalizePhone)`.
+  if (typeof options === 'string') throw new ConfigurationError("the options must be an object, such as { defaultCountryCode: '966' }");
   const defaultCode = options.defaultCountryCode;
   const nationalLengths = checkOptions(options);
 

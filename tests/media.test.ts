@@ -188,6 +188,35 @@ test('uploadMedia: a file over the documented size of its kind is refused before
   await client.uploadMedia({ data: large.subarray(0, 10), ...image }); // only the part that is sent counts
 });
 
+test('uploadMedia: the file alone is not blamed for being no file', async () => {
+  const { client, calls } = setup([]);
+  for (const file of [Buffer.from('x'), new Uint8Array(1).buffer, new Blob(['x']), './photo.jpg']) {
+    await assert.rejects(client.uploadMedia(file as never), { name: 'MessageInputError', message: /uploadMedia takes one object: \{ data, mimeType, filename \}/ });
+  }
+  assert.equal(calls.length, 0);
+});
+
+test('uploadMedia: the options count as they were when it was called', async () => {
+  const waits: number[] = [];
+  const answer = new Response(JSON.stringify({ id: MEDIA_ID }));
+  const client = new WhatsAppClient({
+    accessToken: TOKEN,
+    phoneNumberId: PHONE_ID,
+    fetch: async () => answer.clone()
+  });
+  const { timeout } = AbortSignal;
+  AbortSignal.timeout = (ms) => (waits.push(ms), timeout.call(AbortSignal, ms));
+  try {
+    const opts = { timeoutMs: 5000 };
+    const upload = client.uploadMedia({ data: new Blob(['x']), mimeType: 'image/png', filename: 'a.png' }, opts);
+    opts.timeoutMs = 300;
+    await upload;
+  } finally {
+    AbortSignal.timeout = timeout;
+  }
+  assert.deepEqual(waits, [5000]);
+});
+
 test('uploadMedia: every problem of the input is named at once', async () => {
   const wrongData = 'data must be a Uint8Array (such as a Buffer), an ArrayBuffer or a Blob';
   const wrongType = 'mimeType must be a MIME type such as image/jpeg';
@@ -371,6 +400,10 @@ test('downloadMedia: the access token goes to no other host', async () => {
       'the media is on https://evil.example, which is not a media host: add its host to mediaHosts if you trust it with the access token'
     );
     return true;
+  });
+  // No advice to trust the Graph API: the token opens much more there than files.
+  await assert.rejects(setup([]).client.downloadMedia({ mediaId: MEDIA_ID, url: 'https://graph.facebook.com/v27.0/me' }), {
+    message: 'the media is on https://graph.facebook.com, which is not a media host: give the url that a webhook or getMedia() names'
   });
   await assert.rejects(setup([]).client.downloadMedia({ mediaId: MEDIA_ID, url: 'x' }), MessageInputError);
 

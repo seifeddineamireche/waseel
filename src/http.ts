@@ -246,7 +246,8 @@ export function graphError(res: JsonResponse): WhatsAppApiError {
   const subcode = typeof pick('error_subcode') === 'number' ? (pick('error_subcode') as number) : undefined;
   const fbtraceId = typeof pick('fbtrace_id') === 'string' ? (pick('fbtrace_id') as string) : undefined;
   const errorData = pick('error_data') as { details?: unknown } | null | undefined;
-  const details = typeof errorData?.details === 'string' && errorData.details !== '' ? errorData.details : undefined;
+  // The pages on templates and on the Graph API have the explanation in the second one.
+  const details = [errorData?.details, pick('error_user_msg')].find((text) => typeof text === 'string' && text !== '') as string | undefined;
   const full = details === undefined ? message : `${message} (${details})`;
   return new WhatsAppApiError(res.status, full, { code, subcode, fbtraceId, details, body: res.body ?? res.text });
 }

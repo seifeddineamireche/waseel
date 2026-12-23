@@ -1,5 +1,7 @@
 import { createHash, createHmac } from 'node:crypto';
-import { ConfigurationError, WebhookVerificationError } from './errors.js';
+import { types } from 'node:util';
+import { checkSetting } from './checks.js';
+import { WebhookVerificationError } from './errors.js';
 import { bodyBytes, getHeader, isReader, safeEqual } from './http.js';
 import type { HeadersSource, RawBody, ValueReader } from './http.js';
 
@@ -764,6 +766,9 @@ function parseStatus(s: Rec, ctx: ValueContext): MessageStatusEvent | string {
  *   more than once: see `IncomingMessageBase.id` and `MessageStatusEvent.id` for the keys to use.
  */
 export function parseWebhook(payload: unknown): WebhookEvents {
+  if (typeof payload === 'string' || types.isUint8Array(payload) || types.isAnyArrayBuffer(payload)) {
+    throw new WebhookVerificationError('parseWebhook takes the object that JSON.parse gives, not the raw body');
+  }
   if (!isRec(payload) || get(payload, 'object') !== 'whatsapp_business_account') {
     throw new WebhookVerificationError('not a WhatsApp Business Account webhook payload');
   }
@@ -872,9 +877,7 @@ export function verifySubscription(
   query: Record<string, unknown> | ValueReader | { 'hub.mode'?: unknown; 'hub.verify_token'?: unknown; 'hub.challenge'?: unknown },
   verifyToken: string
 ): string {
-  if (typeof verifyToken !== 'string' || verifyToken.trim() === '') {
-    throw new ConfigurationError('verifyToken must not be blank');
-  }
+  checkSetting('verifyToken', verifyToken, 'must not be blank');
   const pick = (name: string): string | undefined =>
     queryValue(query, `hub.${name}`) ?? queryValue(query, `hub_${name}`);
   if (pick('mode') !== 'subscribe') throw new WebhookVerificationError('hub.mode is not "subscribe"');
@@ -914,9 +917,7 @@ export function verifySignature(
   signatureHeader: string | string[] | null | undefined,
   appSecret: string
 ): boolean {
-  if (typeof appSecret !== 'string' || appSecret.trim() === '') {
-    throw new ConfigurationError('appSecret must not be blank');
-  }
+  checkSetting('appSecret', appSecret, 'must not be blank');
   const header: unknown = Array.isArray(signatureHeader) ? signatureHeader[0] : signatureHeader;
   if (typeof header !== 'string') return false;
   const match = /^sha256=([0-9a-fA-F]{64})$/.exec(header.trim());

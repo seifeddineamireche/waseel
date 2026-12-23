@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { types } from 'node:util';
-import { checkRequiredText } from './checks.js';
+import { asRecord, checkRequiredText } from './checks.js';
 import { ConfigurationError, MessageInputError } from './errors.js';
 import type { Bytes, EncodedBody } from './http.js';
 
@@ -88,6 +88,9 @@ const META_MEDIA_HOST = 'lookaside.fbsbx.com';
 
 /** The body of an upload request, or MessageInputError with every problem of the input. */
 export async function uploadBody(input: UploadMediaInput): Promise<EncodedBody> {
+  if (input && (asRecord(input) === undefined || types.isUint8Array(input) || types.isAnyArrayBuffer(input) || input instanceof Blob)) {
+    throw new MessageInputError(['uploadMedia takes one object: { data, mimeType, filename }']);
+  }
   const { data, mimeType, filename } = (input ?? {}) as Partial<UploadMediaInput>;
   const issues: string[] = [];
   let size: number | undefined;
@@ -155,12 +158,12 @@ export function mediaOrigins(mediaHosts: unknown): Set<string> {
  */
 export function checkMediaUrl(url: string, origins: Set<string>): string {
   if (!URL.canParse(url)) throw new MessageInputError(['the media url is not a valid URL']);
-  const { origin, protocol, href } = new URL(url);
+  const { origin, protocol, hostname, href } = new URL(url);
   if (!origins.has(origin)) {
-    const advice =
-      protocol === 'https:'
-        ? 'add its host to mediaHosts if you trust it with the access token'
-        : 'only https, or the origin of your baseUrl, can get the access token';
+    let advice = 'add its host to mediaHosts if you trust it with the access token';
+    if (protocol !== 'https:') advice = 'only https, or the origin of your baseUrl, can get the access token';
+    // The token opens much more there than files.
+    if (hostname === 'graph.facebook.com') advice = 'give the url that a webhook or getMedia() names';
     throw new ConfigurationError(`the media is on ${origin}, which is not a media host: ${advice}`);
   }
   return href;

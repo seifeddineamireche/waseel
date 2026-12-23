@@ -389,6 +389,18 @@ test('graphError: appends error_data.details to the message', () => {
   assert.equal(err.code, 100);
 });
 
+test('graphError: takes the explanation from error_user_msg when there are no details', () => {
+  // https://developers.facebook.com/documentation/business-messaging/whatsapp/reference/whatsapp-business-account/message-template-api
+  const refused = (error: object): [string, string | undefined] => {
+    const { message, details } = graphError({ status: 400, text: '', body: { error: { message: 'Invalid parameter', code: 100, ...error } } });
+    return [message, details];
+  };
+  const why = 'Unable to query this combination of product types.';
+  assert.deepEqual(refused({ error_user_title: 'Invalid query', error_user_msg: why }), [`Invalid parameter (${why})`, why]);
+  assert.deepEqual(refused({ error_user_msg: why, error_data: { details: 'Body is too long' } }), ['Invalid parameter (Body is too long)', 'Body is too long']);
+  assert.deepEqual(refused({ error_user_msg: '' }), ['Invalid parameter', undefined]);
+});
+
 test('graphError: ignores an empty or non-string details', () => {
   for (const error_data of [{ details: '' }, { details: 5 }, 'text', null, undefined]) {
     const err = graphError({ status: 400, text: '', body: { error: { message: 'm', error_data } } });

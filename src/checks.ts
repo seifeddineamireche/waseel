@@ -1,4 +1,5 @@
 // Checks that the messages share. Each adds what it finds to `issues`, so that all the problems of a message are reported together.
+import { ConfigurationError } from './errors.js';
 
 export function isBlank(value: unknown): boolean {
   return typeof value !== 'string' || value.trim() === '';
@@ -13,6 +14,12 @@ export function asRecord(value: unknown): Record<string, unknown> | undefined {
 /** The input itself, or an empty one when a JavaScript caller gave none, so that every check still runs. */
 export function fieldsOf<T extends object>(input: T): T {
   return asRecord(input) === undefined ? ({} as T) : input;
+}
+
+/** The input of a message. Anything else in its place, such as its first field, is named before the fields that are missing then. */
+export function inputOf<T extends object>(issues: string[], input: T): T {
+  if (input && asRecord(input) === undefined) issues.push('the second argument must be an object with the fields of the message');
+  return fieldsOf(input);
 }
 
 /**
@@ -54,11 +61,21 @@ function checkLength(issues: string[], label: string, value: string, max: number
   if (value.length > max) issues.push(`${label} is ${value.length} characters, the maximum is ${max}`);
 }
 
+function isOtherThanText(value: unknown): boolean {
+  return value !== undefined && value !== null && typeof value !== 'string';
+}
+
 /** Leave out `max` where Meta documents no limit. */
 export function checkRequiredText(issues: string[], label: string, value: unknown, max = Infinity): void {
-  if (value !== undefined && value !== null && typeof value !== 'string') issues.push(`${label} must be a string`);
+  if (isOtherThanText(value)) issues.push(`${label} must be a string`);
   else if (isBlank(value)) issues.push(`${label} is required`);
   else checkLength(issues, label, value as string, max);
+}
+
+/** Refuses a setting that is missing or blank, or not a text, such as a number, or a promise that was not awaited. */
+export function checkSetting(name: string, value: unknown, missing = 'is required'): asserts value is string {
+  if (isOtherThanText(value)) throw new ConfigurationError(`${name} must be a string`);
+  if (isBlank(value)) throw new ConfigurationError(`${name} ${missing}`);
 }
 
 export function checkOptionalText(issues: string[], label: string, value: unknown, max = Infinity): void {

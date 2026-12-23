@@ -86,6 +86,7 @@ test('constructor: each refusal says what is wrong', () => {
   const cases: [Record<string, unknown> | undefined, RegExp][] = [
     [undefined, /accessToken is required/],
     [{ accessToken: undefined }, /accessToken is required/],
+    [{ accessToken: Promise.resolve('test-token') }, /accessToken must be a string/],
     [{ accessToken: 'EAAJB one' }, /accessToken must be printable ASCII without spaces/],
     [{ accessToken: '"EAAJB1x2y3"' }, /accessToken must not contain quotes or backslashes: check the variable or file/],
     [{ accessToken: "'EAAJB1x2y3'" }, /accessToken must not contain quotes/],
@@ -95,7 +96,7 @@ test('constructor: each refusal says what is wrong', () => {
     [{ phoneNumberId: 106540352242922 }, /phoneNumberId must be a string/],
     [{ phoneNumberId: '+966501234567' }, /phoneNumberId must contain digits only/],
     // The version and the ids go into the URL or the body as they are.
-    [{ apiVersion: 'v27.0/../v1.0' }, /apiVersion must look like "v27.0", got "v27.0\/..\/v1.0"/],
+    [{ apiVersion: 'v27.0/../v1.0' }, /apiVersion must look like "v27.0"$/],
     [{ apiVersion: '../v27.0' }, /apiVersion must look like/],
     [{ messagingAccountId: '12x' }, /messagingAccountId must be a string of digits/],
     [{ messagingAccountId: 'x12' }, /messagingAccountId must be a string of digits/],
@@ -349,7 +350,8 @@ test('every problem of a message is named, all of them at once, and nothing is s
       ]
     ],
     [() => client.sendReaction('123', '', ' '), [number, 'messageId is required', 'emoji is required']],
-    [() => client.markAsRead(' '), ['messageId is required']]
+    [() => client.markAsRead(' '), ['messageId is required']],
+    [() => client.markAsRead({ id: 'wamid.IN' } as never), ['messageId must be a string']]
   ];
   for (const [send, issues] of cases) assert.deepEqual((await refused(send())).issues, issues);
   assert.equal(calls.length, 0);
@@ -651,7 +653,7 @@ test('a repeated id or title is named by its place, not by its text', async () =
 test('a missing input or options object never ends in a TypeError', async () => {
   const { client, calls } = setup(() => json({ success: true, ...OK_BODY }));
   const none = null as never;
-  for (const missing of [none, undefined as never, 'text' as never]) {
+  for (const missing of [none, undefined as never]) {
     assert.deepEqual((await refused(client.sendButtons('1', missing))).issues.slice(1), [
       'body is required',
       'buttons must have 1 to 3 entries, got 0'
@@ -661,6 +663,14 @@ test('a missing input or options object never ends in a TypeError', async () => 
     assert.equal((await refused(client.sendLocation('1', missing))).issues.length, 3);
     assert.equal((await refused(client.sendMedia('1', missing))).issues.length, 3);
   }
+  // The fields given one by one, or the list alone: what follows would name fields that the caller did give.
+  const notAnObject = 'the second argument must be an object with the fields of the message';
+  for (const send of [
+    client.sendLocation(TO, 24.7136 as never),
+    client.sendTemplate(TO, 'hello_world' as never),
+    client.sendButtons(TO, 'text' as never),
+    client.sendContacts(TO, [{ formattedName: 'Sara' }] as never)
+  ]) assert.equal((await refused(send)).issues[0], notAnObject);
   assert.equal(calls.length, 0);
   // Options are optional, so null means none.
   await client.sendText(TO, 'hi', none);

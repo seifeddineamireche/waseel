@@ -187,6 +187,11 @@ test('normalizePhone: a very long input is refused at once', () => {
   assert.throws(() => normalizePhone('+966501234567'.padEnd(201, '-')), /too long/);
 });
 
+test('normalizePhone: a country code in place of the options is an error, because it would be ignored', () => {
+  assert.throws(() => normalizePhone('501234567', '966' as never), { name: 'ConfigurationError', message: /the options must be an object, such as \{ defaultCountryCode: '966' \}/ });
+  assert.deepEqual(['+966501234567', '+213550123456'].map(normalizePhone as (input: string) => string), ['966501234567', '213550123456']);
+});
+
 test('normalizePhone: bad defaultCountryCode throws ConfigurationError', () => {
   // The number 39 would drop the 0 that belongs to an Italian landline.
   for (const bad of ['+966', '0', '1234', '', 39 as unknown as string]) {

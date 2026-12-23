@@ -20,6 +20,8 @@ function toEpochMs(value: TimestampInput, label: string): number {
   if (types.isDate(value)) {
     ms = value.getTime();
   } else if (typeof value === 'number') {
+    // In milliseconds these are days from 1970 to 1973. In seconds they are the times of today.
+    if (value >= 1e9 && value < 1e11) throw new MessageInputError([`${label} is in seconds: give a number in milliseconds, or the timestamp as a string`]);
     ms = value;
   } else if (typeof value === 'string') {
     const text = value.trim();

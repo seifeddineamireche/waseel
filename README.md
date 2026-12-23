@@ -20,7 +20,13 @@ npm ci
 npm run build
 ```
 
-After the first release it will be `npm install waseel`. ESM only.
+Then add it to your own project with the path of the clone:
+
+```sh
+npm install ../waseel
+```
+
+After the first release it will be `npm install waseel`. waseel is an ES module, so use `import` and set `"type": "module"` in your `package.json`. In TypeScript, also install `@types/node` and list `"node"` under `types` in `tsconfig.json`.
 
 ## What you need from Meta
 

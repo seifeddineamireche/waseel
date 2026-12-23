@@ -91,6 +91,17 @@ test('uploadMedia: takes bytes of any kind, and only the part that a view covers
   }
 });
 
+test('uploadMedia: reads a Blob before it joins it to the rest, because Bun leaves a Blob of a file out', async () => {
+  const data = new Blob([]);
+  Object.defineProperties(data, {
+    size: { value: 3 },
+    arrayBuffer: { value: () => Promise.resolve(new Uint8Array([1, 2, 3]).buffer) }
+  });
+  const { client, calls } = setup([() => json({ id: MEDIA_ID })]);
+  await client.uploadMedia({ data, mimeType: 'image/png', filename: 'a.png' });
+  assert.deepEqual([...new Uint8Array(await ((await sentForm(calls[0]!)).get('file') as File).arrayBuffer())], [1, 2, 3]);
+});
+
 test('uploadMedia: a file name cannot change the request', async () => {
   const { client, calls } = setup([() => json({ id: MEDIA_ID })]);
   await client.uploadMedia({ data: Buffer.from('x'), mimeType: 'image/png', filename: 'a"\r\nX: y 100%.png' });

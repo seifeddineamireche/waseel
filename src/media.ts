@@ -114,8 +114,10 @@ export async function uploadBody(input: UploadMediaInput): Promise<EncodedBody> 
     // Browsers write a quote or a line break of a file name in this way too.
     part('file', `; filename="${(filename as string).replace(/["\r\n]/g, encodeURIComponent)}"\r\nContent-Type: ${mimeType}\r\n\r\n`)
   ];
-  const form = new Blob([...beforeFile, data as Uint8Array<ArrayBuffer>, `\r\n--${boundary}--\r\n`]);
   try {
+    // Read here first, because Bun leaves a Blob of a file out when it is joined to other parts.
+    const content = data instanceof Blob ? await data.arrayBuffer() : (data as Uint8Array<ArrayBuffer>);
+    const form = new Blob([...beforeFile, content, `\r\n--${boundary}--\r\n`]);
     return { type: `multipart/form-data; boundary=${boundary}`, bytes: new Uint8Array(await form.arrayBuffer()) };
   } catch (err) {
     // A Blob of a file that was changed or removed.

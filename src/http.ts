@@ -19,8 +19,11 @@ export interface JsonRequest {
   maxRetries?: number;
 }
 
-/** Bytes that Blob and fetch take. This is Uint8Array<ArrayBuffer>, which TypeScript has only since 5.7. */
-export type Bytes = Uint8Array & { buffer: ArrayBuffer };
+/**
+ * Bytes that Blob and fetch take: Uint8Array<ArrayBuffer>. Before 5.7 TypeScript does not know it by that name,
+ * and there Uint8Array.of() gives a plain Uint8Array.
+ */
+export type Bytes = ReturnType<typeof Uint8Array.of> & { buffer: ArrayBuffer };
 
 /** A request body as bytes, with its Content-Type. */
 export interface EncodedBody {

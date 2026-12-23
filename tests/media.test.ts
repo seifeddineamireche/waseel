@@ -242,8 +242,9 @@ test('downloadMedia: an incoming message is downloaded from its own address, or 
   const message = { mediaId: MEDIA_ID, url: FILE };
   const direct = setup([() => file('abc')]);
   const { data } = await direct.client.downloadMedia(message);
-  const buffer: ArrayBuffer = data.buffer; // by its type, never a SharedArrayBuffer, which Blob and fetch refuse
-  assert.equal(Buffer.from(buffer).toString(), 'abc');
+  // By their type they can go to a Blob or to fetch, which refuse a view of a SharedArrayBuffer.
+  const bytes: Uint8Array<ArrayBuffer> = data;
+  assert.equal(Buffer.from(bytes.buffer).toString(), 'abc');
   assert.deepEqual(urls(direct.calls), [FILE]);
 
   const renewed = `${FILE}&new=1`;

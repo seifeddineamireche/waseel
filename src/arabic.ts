@@ -1,4 +1,5 @@
-import { ConfigurationError } from './errors.js';
+import { isBlank } from './checks.js';
+import { ConfigurationError, MessageInputError } from './errors.js';
 
 // Diacritics in their isolated presentation forms, found in text copied from PDFs. NFKC would turn
 // each one into a space and a mark, and so split the word.
@@ -74,8 +75,8 @@ function normalize(text: string, step: (letters: string) => string = (letters) =
 const EMPHASIS_RX = /((?=\p{L})\p{Script=Arabic})\1{2,}/gu;
 // A word that is only one letter keeps two of it, so that a laugh, "ههه", is not the هـ of a Hijri year.
 const LAUGH_RX = /(?<!\p{L})((?=\p{L})\p{Script=Arabic})\1{2,}(?!\p{L})/gu;
-// So does the ل of "الله" and "اللهم". With one, "الله" would look like "آلة" (machine).
-const ALLAH_RX = /(?<!\u0644)\u0644{3,}(?=\u0647+\u0645*(?!\p{L}))/gu;
+// So does the ل of "الله", "اللهم" and "والله". With one, "الله" would look like "آلة" (machine).
+const ALLAH_RX = /(?<!\p{L})([\u0648\u0641\u0628]*\u0627?)\u0644{3,}(?=\u0647+\u0645*(?!\p{L}))/gu;
 // Where a number touches an Arabic word, as in "مقاس42". In Arabizi, as in "ch7al", a digit is a letter.
 const NUMBER_EDGE_RX = /(?<=(?=\p{L})\p{Script=Arabic})(?=[0-9])|(?<=[0-9])(?=(?=\p{L})\p{Script=Arabic})/gu;
 
@@ -89,14 +90,19 @@ function readingsOf(text: string): Readings {
   const written = normalizeArabic(text);
   if (!/(\p{L})\1\1/u.test(written)) return [written, written, written];
   const calm = (left: string) => (letters: string) =>
-    letters.replace(LAUGH_RX, '$1$1').replace(ALLAH_RX, '\u0644\u0644').replace(EMPHASIS_RX, left);
+    letters.replace(LAUGH_RX, '$1$1').replace(ALLAH_RX, '$1\u0644\u0644').replace(EMPHASIS_RX, left);
   return [written, normalize(text, calm('$1')), normalize(text, calm('$1$1'))];
 }
 
-/** The readings of a message. Only as written does a number stay part of the Arabic word it touches. */
-function readingsOfMessage(text: string): Readings {
+/** The texts that a message is compared as, each with the reading of a keyword that belongs to it. */
+type MessageTexts = readonly (readonly [text: string, reading: 0 | 1 | 2])[];
+
+/** The readings of a message, also with a number apart from the Arabic word it touches. */
+function textsOfMessage(text: string): MessageTexts {
+  // As a text, a whole message would be "[object Object]", and the bot would stay silent.
+  if (typeof text === 'object' && text !== null) throw new MessageInputError(['text must be a string']);
   const [written, one, two] = readingsOf(text);
-  return [written, one.replace(NUMBER_EDGE_RX, ' '), two.replace(NUMBER_EDGE_RX, ' ')];
+  return [[written, 0], [one, 1], [two, 2], [one.replace(NUMBER_EDGE_RX, ' '), 1], [two.replace(NUMBER_EDGE_RX, ' '), 2]];
 }
 
 export type KeywordMatchMode = 'word' | 'exact' | 'prefix';
@@ -189,10 +195,12 @@ function matchesNormalized(text: string, keyword: string, hasArticle: boolean, m
   }
 }
 
-function matches(message: Readings, { readings, hasArticle }: PreparedKeyword, mode: KeywordMatchMode, attachedLetters: boolean): boolean {
-  const as = (i: 0 | 1 | 2): boolean => matchesNormalized(message[i], readings[i], hasArticle, mode, attachedLetters);
-  const isNew = (i: 1 | 2): boolean => message[i] !== message[0] || readings[i] !== readings[0];
-  return as(0) || (isNew(1) && as(1)) || (isNew(2) && as(2));
+function matches(message: MessageTexts, { readings, hasArticle }: PreparedKeyword, mode: KeywordMatchMode, attachedLetters: boolean): boolean {
+  const written = message[0]?.[0];
+  return message.some(([text, i]) => {
+    const isSame = i > 0 && text === written && readings[i] === readings[0]; // as in most messages
+    return !isSame && matchesNormalized(text, readings[i], hasArticle, mode, attachedLetters);
+  });
 }
 
 /**
@@ -201,10 +209,11 @@ function matches(message: Readings, { readings, hasArticle }: PreparedKeyword, m
  * normalization never match. Use createKeywordRouter to validate rules once.
  *
  * Two habits of chat do not hide a keyword: an Arabic letter repeated three times or more for emphasis
- * ("السعررر"), and a number written against an Arabic word ("مقاس42").
+ * ("السعررر"), and a number written against an Arabic word ("مقاس42"). All repeated letters of a message are
+ * read as one letter, or all as two, so "مممتاااز" is not found for "ممتاز".
  */
 export function matchKeywords(text: string, rules: KeywordRule[]): KeywordMatch | undefined {
-  const message = readingsOfMessage(text);
+  const message = textsOfMessage(text);
   for (const rule of rules) {
     const mode = rule.match ?? 'word';
     const attachedLetters = rule.attachedLetters === true;
@@ -237,7 +246,8 @@ export function createKeywordRouter(rules: KeywordRule[]): (text: string) => Key
       problems.push(`${label}: rule is not an object`);
       continue;
     }
-    if (typeof rule.id !== 'string' || rule.id.trim() === '') problems.push(`${label}: id is empty`);
+    if (rule.id !== undefined && rule.id !== null && typeof rule.id !== 'string') problems.push(`${label}: id must be a string`);
+    else if (isBlank(rule.id)) problems.push(`${label}: id is empty`);
     else if (seen.has(rule.id)) problems.push(`${label}: duplicate id "${rule.id}"`);
     else seen.add(rule.id);
     const mode = rule.match ?? 'word';
@@ -246,12 +256,13 @@ export function createKeywordRouter(rules: KeywordRule[]): (text: string) => Key
       problems.push(`${label}: attachedLetters must be true or false`);
     }
     if (!Array.isArray(rule.keywords) || rule.keywords.length === 0) {
-      problems.push(`${label}: keywords is empty`);
+      problems.push(`${label}: keywords ${rule.keywords && !Array.isArray(rule.keywords) ? 'must be an array' : 'is empty'}`);
       continue;
     }
     const keywords = Array.from(rule.keywords, prepareKeyword);
-    for (const { raw, readings } of keywords) {
-      if (readings[0] === '') problems.push(`${label}: keyword "${String(raw)}" is empty after normalization`);
+    for (const [i, { raw, readings }] of keywords.entries()) {
+      if (typeof raw === 'object' && raw !== null) problems.push(`${label}: keywords[${i}] must be a string`);
+      else if (readings[0] === '') problems.push(`${label}: keyword "${String(raw)}" is empty after normalization`);
     }
     compiled.push({ rule, mode, attachedLetters: rule.attachedLetters === true, keywords });
   }
@@ -259,7 +270,7 @@ export function createKeywordRouter(rules: KeywordRule[]): (text: string) => Key
     throw new ConfigurationError(`Invalid keyword rules: ${problems.join('; ')}`);
   }
   return (text: string): KeywordMatch | undefined => {
-    const message = readingsOfMessage(text);
+    const message = textsOfMessage(text);
     for (const { rule, mode, attachedLetters, keywords } of compiled) {
       for (const keyword of keywords) {
         if (matches(message, keyword, mode, attachedLetters)) return { rule, keyword: keyword.raw };

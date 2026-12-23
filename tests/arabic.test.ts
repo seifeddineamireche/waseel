@@ -72,6 +72,18 @@ test('a letter that a word has twice is found once more when it is repeated', ()
   }
 });
 
+test('a repeated ل before a last ه or ة is found in every word, and not only in "الله"', () => {
+  for (const [text, keyword] of [['عندي مشكلللة', 'مشكلة'], ['جميلللله', 'جميلة'], ['وين الرسالللة؟', 'الرسالة'], ['كللللهم', 'كلهم'], ['عبداللللله', 'عبدالله']] as const) {
+    assert.equal(found(text, [keyword]), keyword, text);
+  }
+});
+
+test('a keyword with a number of its own is found beside a repeated letter', () => {
+  assert.equal(found('عندكم فيتاميييين ب12؟', ['فيتامين ب12']), 'فيتامين ب12');
+  assert.equal(found('ايفووون15', ['ايفون15']), 'ايفون15');
+  assert.equal(found('ايفووون15', ['ايفون']), 'ايفون');
+});
+
 test('three equal letters that are not emphasis do not make another word', () => {
   // ئ and ؤ are letters of their own beside ي and و: "شيئين" is two things, and "شين" is ugly.
   for (const [text, other] of [['أبغى شيئين', 'شين'], ['أكياس بيئية', 'بيه'], ['مرئيين', 'مرين'], ['يؤوون', 'يون']] as const) {
@@ -83,7 +95,7 @@ test('three equal letters that are not emphasis do not make another word', () =>
   assert.equal(found('اربط بووكومرس وووكومرس', ['ووكومرس'], { attachedLetters: true }), 'ووكومرس');
   assert.equal(found('مهتم بببغاء', ['ببغاء'], { attachedLetters: true }), 'ببغاء');
   // "الله" with one ل more is not "آلة" (machine), and the هـ of a Hijri year is not a laugh.
-  for (const text of ['ان شاء اللله', 'واللللله', 'يا اللللهههه', 'الللهم']) assert.equal(found(text, ['آلة'], { attachedLetters: true }), undefined, text);
+  for (const text of ['ان شاء اللله', 'واللللله', 'فباللللله', 'يا اللللهههه', 'الللهم']) assert.equal(found(text, ['آلة'], { attachedLetters: true }), undefined, text);
   for (const text of ['1448هـ', '1448 هـ']) assert.equal(found(text, ['ههه']), undefined, text);
   // Latin letters and digits: XXL and XXXL are two sizes, and 5000 is not 50.
   assert.equal(found('مقاس XXXL', ['xl', 'XXL']), undefined);
@@ -290,7 +302,9 @@ test('createKeywordRouter: the error names every problem and its rule', () => {
     { id: 'c', keywords: ['ok', '؟!'], attachedLetters: 'yes' },
     { id: 'd' },
     null,
-    'سعر'
+    'سعر',
+    { id: 1, keywords: 'سعر' },
+    { id: 'e', keywords: ['مرحبا', ['سلام', 'أهلا']] }
   ] as unknown as KeywordRule[];
   assert.throws(() => createKeywordRouter(rules), {
     name: 'ConfigurationError',
@@ -305,10 +319,21 @@ test('createKeywordRouter: the error names every problem and its rule', () => {
         'rule 4: keyword "؟!" is empty after normalization',
         'rule 5: keywords is empty',
         'rule 6: rule is not an object',
-        'rule 7: rule is not an object'
+        'rule 7: rule is not an object',
+        'rule 8: id must be a string',
+        'rule 8: keywords must be an array',
+        'rule 9: keywords[1] must be a string'
       ].join('; ')
   });
   assert.throws(() => createKeywordRouter({} as unknown as KeywordRule[]), /rules must be an array/);
+});
+
+test('a whole message in place of its text is an error, and not a message that nothing matches', () => {
+  const rules = [{ id: 'price', keywords: ['سعر'] }];
+  const message = { type: 'text', body: 'سعر' } as never;
+  for (const run of [() => matchKeywords(message, rules), () => createKeywordRouter(rules)(message)]) {
+    assert.throws(run, { name: 'MessageInputError', message: /text must be a string/ });
+  }
 });
 
 test('createKeywordRouter: the error lists every problem', () => {

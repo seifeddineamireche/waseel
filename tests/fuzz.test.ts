@@ -251,7 +251,7 @@ const MODES = ['word', 'exact', 'prefix'] as const;
 /** How a word is read: as written, or with one letter, or two, in place of three or more, as in "لل" before "لبن". */
 const READINGS: ((word: string) => string)[] = [
   (word) => word,
-  (word) => word.replace(/(.)\1{2,}/g, (run, letter: string) => (run === word || /ل{3,}ه$/.test(word) ? letter + letter : letter)),
+  (word) => word.replace(/(.)\1{2,}/g, (run, letter: string) => (run === word || /^[وفب]*ا?ل{3,}ه$/.test(word) ? letter + letter : letter)),
   (word) => word.replace(/(.)\1{2,}/g, '$1$1')
 ];
 

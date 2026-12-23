@@ -333,7 +333,7 @@ for await (const { name, language, status } of client.listTemplates({ messagingA
 
 نجاح الإرسال يعني أن Meta قبلت الرسالة، لا أنها وصلت. فقد تفشل لاحقًا: ترسل Meta عندها webhook بالحالة `failed`، وفي `id` منها قيمة `messageId` التي رجعت من الإرسال، وفي `errors` السبب. راقب `events.statuses` من أجل ذلك.
 
-الرسالة التي لم تستطع Meta توصيلها في وقتها [قد لا تأتي عنها أي حالة](https://developers.facebook.com/documentation/business-messaging/whatsapp/messages/send-messages#message-time-to-live-ttl): تحذفها Meta بعد 30 يومًا افتراضيًا، أو بعد 10 دقائق إذا كانت من قالب مصادقة. فإذا لم تصلك `delivered` ولا `read` قبل ذلك فاعتبرها ضائعة.
+الرسالة التي لم تستطع Meta توصيلها في وقتها [قد لا تأتي عنها أي حالة](https://developers.facebook.com/documentation/business-messaging/whatsapp/messages/send-messages#message-time-to-live-ttl): تحذفها Meta بعد 30 يومًا افتراضيًا، أو بعد 10 دقائق إذا كانت من قالب مصادقة. فإذا لم تصلك `delivered` ولا `read` قبل ذلك فاعتبرها ضائعة. أما التفاعل فمختلف: [لا ترسل Meta عنه](https://developers.facebook.com/documentation/business-messaging/whatsapp/messages/reaction-messages) إلا الحالة `sent`، ولا ترسل `delivered` ولا `read` أبدًا.
 
 ## الأمان
 

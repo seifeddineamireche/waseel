@@ -327,7 +327,7 @@ When the error of a send has no `code`, the message may have been sent all the s
 
 A send that succeeds means that Meta accepted the message, not that it was delivered. It can still fail later: Meta then sends a webhook with the status `failed`, whose `id` is the `messageId` of the send and whose `errors` say why. Watch `events.statuses` for it.
 
-For a message that Meta could not deliver in time, [no status may come at all](https://developers.facebook.com/documentation/business-messaging/whatsapp/messages/send-messages#message-time-to-live-ttl): after 30 days by default, or 10 minutes for an authentication template, Meta drops it. If neither `delivered` nor `read` has come by then, take it as lost.
+For a message that Meta could not deliver in time, [no status may come at all](https://developers.facebook.com/documentation/business-messaging/whatsapp/messages/send-messages#message-time-to-live-ttl): after 30 days by default, or 10 minutes for an authentication template, Meta drops it. If neither `delivered` nor `read` has come by then, take it as lost. A reaction is different: Meta [reports only `sent`](https://developers.facebook.com/documentation/business-messaging/whatsapp/messages/reaction-messages) for it, never `delivered` or `read`.
 
 ## Security
 

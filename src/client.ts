@@ -778,7 +778,8 @@ export class WhatsAppClient {
    * Reacts to a message you received. The docs do not describe removing a reaction (for example
    * with an empty emoji), so an empty emoji is refused. The target must be in the same chat, at most 30
    * days old, not deleted, and not itself a reaction. Otherwise this can still succeed, and Meta
-   * reports error 131009 later in a webhook.
+   * reports error 131009 later in a webhook. When all is well the only status is `sent`: Meta sends no
+   * `delivered` or `read` for a reaction.
    * https://developers.facebook.com/documentation/business-messaging/whatsapp/messages/reaction-messages
    */
   async sendReaction(to: string, messageId: string, emoji: string): Promise<SendResult> {

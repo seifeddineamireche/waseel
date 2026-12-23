@@ -5,6 +5,7 @@
 First release. Not published to npm yet, and not yet tested against a live WhatsApp Business account.
 
 - `WhatsAppClient`: send text, template, media, location, contact and reaction messages, reply buttons (with a text, image, video or document header), lists, a button that opens a web page and a request for the user's location, and mark a message as read, through the official WhatsApp Cloud API. Messages are validated against the documented limits before anything is sent, and the recipient is always sent with a plus sign, as Meta recommends.
+- Users with a WhatsApp username, whose phone number you may not get: `to` can be the `userId` of an incoming message, and `sendContactRequest()` asks the user for their number.
 - `callbackData` on every message but a reaction: a text of yours that comes back in each status of the message.
 - `maxRetries`, off by default: sends a message again when Meta refused it because it came too fast (codes `130429` and `131056`), after the waits that Meta advises. No other failure is sent again, so a message cannot arrive twice.
 - Media: `uploadMedia()`, `getMedia()`, `downloadMedia()` and `deleteMedia()`. `downloadMedia()` takes an incoming message as it is, gets a new address when the one in the message has expired, and stops at `maxBytes`.

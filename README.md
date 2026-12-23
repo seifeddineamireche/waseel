@@ -92,9 +92,10 @@ const MAX_BODY_BYTES = 4 * 1024 * 1024; // Meta's webhooks can be up to 3 MB
 const seen = new Set<string>(); // use a shared store with an expiry in production
 
 async function handleMessage(message: IncomingMessage): Promise<void> {
-  if (message.type !== 'text' || message.from === undefined || message.groupId !== undefined) return;
+  const to = message.from ?? message.userId; // a user with a username can hide their number
+  if (message.type !== 'text' || to === undefined || message.groupId !== undefined) return;
   const hit = route(message.body);
-  if (hit?.rule.id === 'hours') await client.sendText(message.from, 'نفتح من 9 إلى 5');
+  if (hit?.rule.id === 'hours') await client.sendText(to, 'نفتح من 9 إلى 5');
 }
 
 createServer(async (req, res) => {
@@ -139,7 +140,7 @@ createServer(async (req, res) => {
 
 Keep the `try`, the size limit and the single buffer in your own server: an error that escapes an async handler stops the process, and anyone can call this URL, because the signature can only be checked once the body has been read. After a 200, do not count on Meta sending the webhook again: hand the work to a queue if you cannot afford to lose a message.
 
-`message.from` is the sender's phone number, which `sendText` accepts as it is. It can be missing for users who chose a WhatsApp username, so check it first. To recognize a person, use `message.userId`, as Meta advises: it is there with or without a phone number. It changes when they change their number, and a message of type `system` then gives you `previousUserId` and `newUserId`, so update what you stored. A message with a `groupId` was written in a group, and `from` is the person who wrote it, so replying to `from` would answer them privately.
+`message.from` is the sender's phone number, which `sendText` accepts as it is. It can be missing for a user who has a WhatsApp username. Send to `message.userId` then, as the example does. To recognize a person, use `message.userId` too, as Meta advises: it is there with or without a phone number. It changes when they change their number, and a message of type `system` then gives you `previousUserId` and `newUserId`, so update what you stored. A message with a `groupId` was written in a group, and `from` is the person who wrote it, so replying to `from` would answer them privately.
 
 ## Sending messages
 
@@ -178,12 +179,15 @@ await client.markAsRead(incomingMessageId, { typingIndicator: true });
   - `sendText`, `sendTemplate`, `sendButtons` (1 to 3 reply buttons), `sendList` and `sendUrlButton` (one button that opens a web page). The `header` of `sendButtons` can also be `{ type: 'image', id }` or `{ type: 'image', link }`, and the same with `video` and `document`. The one of `sendUrlButton` takes a `link` only;
   - `sendMedia` (image, video, audio, document or sticker, by the `id` of an [uploaded file](#files) or a public `link`). Meta keeps a linked file for 10 minutes, so give a file that changes a new link. With `voice: true` an audio file is sent as a voice message, and must be Ogg with the OPUS codec;
   - `sendLocation`, and `sendLocationRequest`, which asks for the user's location. The answer is an incoming message of type `location`;
+  - `sendContactRequest`, which asks a user with a username for their phone number. The answer is an incoming message of type `contacts`, with a card whose `origin` is `contact_request`;
   - `sendContacts`: only `formattedName` is required. A phone with its `waId` gets a button to write to that contact, and one without it a button to invite them to WhatsApp;
   - `sendReaction` and `markAsRead`, which returns nothing and also marks the earlier messages of the chat.
 - Every send returns `{ messageId, waId, raw }`, and for some templates `messageStatus`, which says when Meta holds the message back to judge a new template. Match `messageId` with the `id` in `events.statuses` to follow the delivery.
 - Pass `replyTo` with a message id to send a message as a reply: in the third argument of `sendText` and `sendTemplate`, and in the input object of the others. WhatsApp does not show the quoted message above a template, and a reaction cannot be a reply.
 - Pass `callbackData` in the same place to attach a text of yours, such as an order number. Every status of the message brings it back as `callbackData`.
-- `to` goes through `normalizePhone()` with no default country, so pass full international numbers. It is sent with a plus sign, because Meta puts the country code of your business number in front of a number without one.
+- `to` is a phone number or a user id:
+  - a number goes through `normalizePhone()` with no default country, so pass full international numbers. It is sent with a plus sign, because Meta puts the country code of your business number in front of a number without one;
+  - a user id, such as `US.13491208655302741918`, is the `userId` of an incoming message or a status. The result then has `userId` in place of `waId`. It works only from the numbers of the business that received it, and not for authentication templates, which Meta refuses with code `131062`.
 - The limits documented by Meta are checked before anything is sent: text 4096 characters, button title 20, at most 10 list rows, caption 1024 and the rest. A `MessageInputError` lists every problem at once. The full table is exported as `MESSAGE_LIMITS`. Two things are sent as given, because waseel cannot judge them:
   - the `components` of a template, whose limits depend on the approved text. They are typed for every kind of template Meta documents, such as coupons, carousels and one-time passwords. Percent-encode the value of a link button yourself (`encodeURIComponent`);
   - the format of a media file: see Meta's [supported media types](https://developers.facebook.com/documentation/business-messaging/whatsapp/business-phone-numbers/media#supported-media-types).

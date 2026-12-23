@@ -118,8 +118,13 @@ export interface WhatsAppClientOptions extends FetchOptions {
 export interface SendResult {
   /** The message id (`wamid...`) from `messages[0].id`. */
   messageId: string;
-  /** The recipient's WhatsApp id from `contacts[0].wa_id`, when the response has one. It can differ from the number you gave. */
+  /**
+   * The recipient's WhatsApp id from `contacts[0].wa_id`, when the response has one. It can differ from
+   * the number you gave. Meta leaves it out when you sent to a user id.
+   */
   waId: string | undefined;
+  /** The user id from `contacts[0].user_id`, only there when you sent to one. */
+  userId?: string;
   /**
    * `messages[0].message_status`, only there for some templates. `accepted`: being processed.
    * `held_for_quality_assessment`: held back while Meta collects feedback on a new template, then sent,
@@ -264,6 +269,10 @@ export interface SendLocationRequestInput extends SendOptions {
   body: string;
 }
 
+export interface SendContactRequestInput extends SendOptions {
+  body: string;
+}
+
 export interface SendContactsInput extends SendOptions {
   /** Up to 257 cards. Meta recommends fewer. */
   contacts: OutgoingContact[];
@@ -325,6 +334,12 @@ export interface MarkAsReadOptions {
 }
 
 const API_VERSION_PATTERN = /^v\d+\.\d+$/;
+/**
+ * A business-scoped user id, such as `US.13491208655302741918`: two-letter country code, period, up to 128
+ * letters and digits. A parent id has `ENT.` in the middle.
+ * https://developers.facebook.com/documentation/business-messaging/whatsapp/business-scoped-user-ids
+ */
+const USER_ID_PATTERN = /^[A-Z]{2}\.(?:ENT\.)?[A-Za-z0-9]{1,128}$/;
 /** They wait at least 341 seconds. The largest burst to one user, 45 messages, costs 270. */
 const MAX_RETRIES = 5;
 /** From the page named at MESSAGE_LIMITS.templateName. */
@@ -362,6 +377,9 @@ function decimalDegrees(value: number): string {
   return decimals === '-0' ? '0' : decimals;
 }
 
+/** The field of a request that names the user: one of the two, never both. */
+type Recipient = { to: string } | { recipient: string };
+
 function checkSendOptions(issues: string[], { replyTo, callbackData }: SendOptions): void {
   if (replyTo !== undefined && isBlank(replyTo)) issues.push('replyTo must be a non-empty message id');
   checkOptionalText(issues, 'callbackData', callbackData);
@@ -389,6 +407,12 @@ function fail(issues: string[]): void {
   if (issues.length > 0) throw new MessageInputError(issues);
 }
 
+/**
+ * Sends messages and handles media for one business phone number.
+ *
+ * `to` is a full international phone number, or the `userId` of an incoming message for a user whose
+ * number you do not know. Meta refuses an authentication template to a user id, with code 131062.
+ */
 export class WhatsAppClient {
   readonly phoneNumberId: string;
   readonly apiVersion: string;
@@ -553,6 +577,22 @@ export class WhatsAppClient {
     checkSendOptions(issues, input);
     fail(issues);
     return this.#sendInteractive(recipient, 'location_request_message', input, { name: 'send_location' });
+  }
+
+  /**
+   * Asks for the user's phone number, with a button that shares it. This is for a user whose number you do
+   * not get because they have a username. It arrives as an incoming message of type `contacts`, with a card
+   * whose `origin` is `contact_request`. Meta documents no maximum for the body.
+   * https://developers.facebook.com/documentation/business-messaging/whatsapp/business-scoped-user-ids#requesting-phone-numbers-from-users
+   */
+  async sendContactRequest(to: string, input: SendContactRequestInput): Promise<SendResult> {
+    const issues: string[] = [];
+    const recipient = this.#recipient(to, issues);
+    input = fieldsOf(input);
+    checkRequiredText(issues, 'body', input.body);
+    checkSendOptions(issues, input);
+    fail(issues);
+    return this.#sendInteractive(recipient, 'request_contact_info', input, { name: 'request_contact_info' });
   }
 
   /**
@@ -792,26 +832,28 @@ export class WhatsAppClient {
   }
 
   /**
-   * The `to` field. Meta: include the plus sign, since "if the plus sign is omitted, your business
-   * phone number's country calling code is prepended to the customer's phone number".
+   * `recipient` for a user id, and `to` for a phone number. Meta: include the plus sign, since "if the
+   * plus sign is omitted, your business phone number's country calling code is prepended to the
+   * customer's phone number".
    * https://developers.facebook.com/documentation/business-messaging/whatsapp/messages/send-messages
    */
-  #recipient(to: string, issues: string[]): string {
+  #recipient(to: string, issues: string[]): Recipient {
+    if (typeof to === 'string' && USER_ID_PATTERN.test(to.trim())) return { recipient: to.trim() };
     try {
-      return `+${normalizePhone(to)}`;
+      return { to: `+${normalizePhone(to)}` };
     } catch (err) {
       if (!(err instanceof MessageInputError)) throw err;
       issues.push(...err.issues);
-      return '';
+      return { to: '' };
     }
   }
 
   /** JSON leaves out every field that is undefined, here and in the payload. */
-  async #send(to: string, type: string, payload: Record<string, unknown>, opts: SendOptions = {}): Promise<SendResult> {
+  async #send(recipient: Recipient, type: string, payload: Record<string, unknown>, opts: SendOptions = {}): Promise<SendResult> {
     const res = await this.#post({
       messaging_product: 'whatsapp',
       recipient_type: 'individual',
-      to,
+      ...recipient,
       messaging_account_id: this.#messagingAccountId,
       context: opts.replyTo === undefined ? undefined : { message_id: opts.replyTo },
       biz_opaque_callback_data: opts.callbackData,
@@ -822,7 +864,7 @@ export class WhatsAppClient {
   }
 
   #sendInteractive(
-    to: string,
+    recipient: Recipient,
     type: string,
     input: SendOptions & { body: string; footer?: string | undefined },
     action: Record<string, unknown>,
@@ -830,7 +872,7 @@ export class WhatsAppClient {
   ): Promise<SendResult> {
     const footer = input.footer === undefined ? undefined : { text: input.footer };
     const interactive = { type, header, body: { text: input.body }, footer, action };
-    return this.#send(to, 'interactive', { interactive }, input);
+    return this.#send(recipient, 'interactive', { interactive }, input);
   }
 
   #post(body: Record<string, unknown>): Promise<JsonResponse> {
@@ -865,7 +907,7 @@ function incomplete(res: JsonResponse, message: string): WhatsAppApiError {
 }
 
 /**
- * Response shape: `{ messaging_product, contacts: [{ input, wa_id }], messages: [{ id, message_status }] }`.
+ * Response shape: `{ messaging_product, contacts: [{ input, wa_id, user_id }], messages: [{ id, message_status }] }`.
  * https://developers.facebook.com/documentation/business-messaging/whatsapp/messages/send-messages
  */
 function parseSendResponse(res: JsonResponse): SendResult {
@@ -879,8 +921,9 @@ function parseSendResponse(res: JsonResponse): SendResult {
   }
   const rawContacts = body?.contacts;
   const contacts: unknown[] = Array.isArray(rawContacts) ? rawContacts : [];
-  const waId = asRecord(contacts[0])?.wa_id;
+  const { wa_id: waId, user_id: userId } = asRecord(contacts[0]) ?? {};
   const result: SendResult = { messageId: id, waId: typeof waId === 'string' ? waId : undefined, raw: res.body };
+  if (typeof userId === 'string') result.userId = userId;
   if (typeof message?.message_status === 'string') result.messageStatus = message.message_status;
   return result;
 }

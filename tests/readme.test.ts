@@ -89,8 +89,9 @@ before(async () => {
   const fakeFetch = `process.on('disconnect', () => process.exit());
 globalThis.fetch = async (_url, init) => {
   const body = JSON.parse(init.body);
-  process.send({ to: body.to });
-  return Response.json(body.to.endsWith('1') ? {} : { messages: [{ id: 'wamid.OUT' }] }, { status: body.to.endsWith('1') ? 500 : 200 });
+  const to = body.to ?? body.recipient;
+  process.send({ to });
+  return Response.json(to.endsWith('1') ? {} : { messages: [{ id: 'wamid.OUT' }] }, { status: to.endsWith('1') ? 500 : 200 });
 };\n`;
   const { outputText } = ts.transpileModule(code, {
     compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.ESNext }
@@ -166,7 +167,7 @@ async function until(done: () => boolean): Promise<void> {
   for (let i = 0; i < 100 && !done(); i++) await new Promise((resolve) => setTimeout(resolve, 20));
 }
 
-function signed(messages: { from: string; id: string; text: string }[], more: object = {}): [string, Record<string, string>] {
+function signed(messages: { from?: string; from_user_id?: string; id: string; text: string }[], more: object = {}): [string, Record<string, string>] {
   const body = JSON.stringify({
     object: 'whatsapp_business_account',
     entry: [
@@ -178,7 +179,7 @@ function signed(messages: { from: string; id: string; text: string }[], more: ob
             value: {
               messaging_product: 'whatsapp',
               metadata: { display_phone_number: '15550783881', phone_number_id: '106540352242922' },
-              messages: messages.map((m) => ({ from: m.from, id: m.id, timestamp: '1750000000', type: 'text', text: { body: m.text } })),
+              messages: messages.map(({ text, ...m }) => ({ ...m, timestamp: '1750000000', type: 'text', text: { body: text } })),
               ...more
             }
           }
@@ -251,11 +252,12 @@ test('README server: one failed reply does not stop the next, and a repeated web
   assert.deepEqual(replies.map((reply) => reply.to), expected);
 
   assert.equal((await send('POST', '/webhook', body, headers)).status, 200);
-  // A last message shows that the repeated webhook has been worked through.
-  assert.equal((await send('POST', '/webhook', ...signed([{ from: '966500000004', id: 'wamid.LAST', text: 'ساعات العمل' }]))).status, 200);
+  // A last message, from a user without a visible number, shows that the repeated webhook has been worked through.
+  const last = { from_user_id: 'SA.13491208655302741918', id: 'wamid.LAST', text: 'ساعات العمل' };
+  assert.equal((await send('POST', '/webhook', ...signed([last]))).status, 200);
   await until(() => replies.length >= 3);
   await assertStillServing();
-  assert.deepEqual(replies.map((reply) => reply.to), [...expected, '+966500000004']);
+  assert.deepEqual(replies.map((reply) => reply.to), [...expected, last.from_user_id]);
 });
 
 test('README server: says when a message failed after it was accepted', async () => {

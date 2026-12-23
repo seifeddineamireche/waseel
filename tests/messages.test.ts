@@ -10,8 +10,12 @@ const client = new WhatsAppClient({
   accessToken: 'test-token-123',
   phoneNumberId: '106540352242922',
   fetch: (async (_url, init) => {
-    calls.push(JSON.parse(String(init?.body)));
-    return new Response(JSON.stringify({ messages: [{ id: 'wamid.OUT' }] }));
+    const body = JSON.parse(String(init?.body)) as Record<string, unknown>;
+    calls.push(body);
+    // As in the documented responses: a parent user id comes back as `input` only.
+    const { to, recipient } = body as { to?: string; recipient?: string };
+    const user = to === undefined ? { input: recipient, user_id: recipient } : { input: to, wa_id: to.slice(1) };
+    return new Response(JSON.stringify({ contacts: [recipient?.includes('ENT') ? { input: recipient } : user], messages: [{ id: 'wamid.OUT' }] }));
   }) as typeof fetch
 });
 
@@ -38,27 +42,83 @@ async function issuesOf(send: () => Promise<SendResult>): Promise<string[]> {
 
 const envelope = { messaging_product: 'whatsapp', recipient_type: 'individual', to: TO };
 
+const buttons = [{ id: 'a', title: 'A' }];
+/** Every kind of message that takes SendOptions. */
+const kinds: ((to: string, opts: SendOptions) => Promise<SendResult>)[] = [
+  (to, opts) => client.sendText(to, 'x', opts),
+  (to, opts) => client.sendTemplate(to, { name: 't', language: 'ar' }, opts),
+  (to, opts) => client.sendButtons(to, { body: 'b', buttons, ...opts }),
+  (to, opts) => client.sendList(to, { body: 'b', buttonText: 'Open', sections: [{ rows: buttons }], ...opts }),
+  (to, opts) => client.sendUrlButton(to, { body: 'b', buttonText: 'Open', url: 'https://example.com', ...opts }),
+  (to, opts) => client.sendLocationRequest(to, { body: 'b', ...opts }),
+  (to, opts) => client.sendContactRequest(to, { body: 'b', ...opts }),
+  (to, opts) => client.sendMedia(to, { type: 'image', id: '1', ...opts }),
+  (to, opts) => client.sendLocation(to, { latitude: 1, longitude: 2, ...opts }),
+  (to, opts) => client.sendContacts(to, { contacts: [{ formattedName: 'n' }], ...opts })
+];
+
 test('callbackData goes with every kind of message, next to replyTo', async () => {
-  const buttons = [{ id: 'a', title: 'A' }];
-  const kinds: ((opts: SendOptions) => Promise<SendResult>)[] = [
-    (opts) => client.sendText(TO, 'x', opts),
-    (opts) => client.sendTemplate(TO, { name: 't', language: 'ar' }, opts),
-    (opts) => client.sendButtons(TO, { body: 'b', buttons, ...opts }),
-    (opts) => client.sendList(TO, { body: 'b', buttonText: 'Open', sections: [{ rows: buttons }], ...opts }),
-    (opts) => client.sendUrlButton(TO, { body: 'b', buttonText: 'Open', url: 'https://example.com', ...opts }),
-    (opts) => client.sendLocationRequest(TO, { body: 'b', ...opts }),
-    (opts) => client.sendMedia(TO, { type: 'image', id: '1', ...opts }),
-    (opts) => client.sendLocation(TO, { latitude: 1, longitude: 2, ...opts }),
-    (opts) => client.sendContacts(TO, { contacts: [{ formattedName: 'n' }], ...opts })
-  ];
   for (const send of kinds) {
-    const sent = await sentBy(() => send({ callbackData: 'order 1042', replyTo: 'wamid.IN' }));
+    const sent = await sentBy(() => send(TO, { callbackData: 'order 1042', replyTo: 'wamid.IN' }));
     assert.equal(sent.biz_opaque_callback_data, 'order 1042', String(sent.type));
     assert.deepEqual(sent.context, { message_id: 'wamid.IN' });
-    assert.ok(!('biz_opaque_callback_data' in (await sentBy(() => send({})))), String(sent.type));
-    assert.deepEqual(await issuesOf(() => send({ callbackData: ' ' })), ['callbackData must not be empty (leave it out instead)']);
-    assert.deepEqual(await issuesOf(() => send({ callbackData: 1042 as never })), ['callbackData must be a string']);
+    assert.ok(!('biz_opaque_callback_data' in (await sentBy(() => send(TO, {})))), String(sent.type));
+    assert.deepEqual(await issuesOf(() => send(TO, { callbackData: ' ' })), ['callbackData must not be empty (leave it out instead)']);
+    assert.deepEqual(await issuesOf(() => send(TO, { callbackData: 1042 as never })), ['callbackData must be a string']);
   }
+});
+
+test('a user id is sent as `recipient`, without `to`, by every method that sends', async () => {
+  const userId = 'US.13491208655302741918';
+  for (const send of [...kinds, (to: string) => client.sendReaction(to, 'wamid.IN', '👍')]) {
+    const sent = await sentBy(() => send(userId, {}));
+    assert.equal(sent.recipient, userId, String(sent.type));
+    assert.equal(sent.recipient_type, 'individual');
+    assert.ok(!('to' in sent), String(sent.type));
+    assert.ok(!('recipient' in (await sentBy(() => send(TO, {})))), String(sent.type));
+  }
+});
+
+test('a user id: the result names it, and a parent id works too', async () => {
+  const contact = { input: 'DZ.13491208655302741918', user_id: 'DZ.13491208655302741918' };
+  assert.deepEqual(await client.sendText(` ${contact.input}\n`, 'x'), {
+    messageId: 'wamid.OUT',
+    waId: undefined,
+    userId: contact.user_id,
+    raw: { contacts: [contact], messages: [{ id: 'wamid.OUT' }] }
+  });
+  const parent = 'US.ENT.11815799212886844830';
+  assert.equal((await sentBy(() => client.sendText(parent, 'x'))).recipient, parent);
+  assert.ok(!('userId' in (await client.sendText(parent, 'x'))));
+  assert.ok(!('userId' in (await client.sendText(TO, 'x'))));
+  assert.equal((await sentBy(() => client.sendText(`SA.${'aB3'.repeat(42)}xy`, 'x'))).to, undefined, 'up to 128 letters and digits');
+});
+
+test('anything else with letters is still refused as a phone number', async () => {
+  const wrong = [`US.${'1'.repeat(129)}`, 'US.', 'US.ENT.', 'us.134', 'USA.134', 'U.134', 'US134', 'US.134 5', 'US.134-5', 'US.ent.134', 'ENT.134', 'x US.134', 'username'];
+  for (const to of wrong) {
+    const [issue, ...more] = await issuesOf(() => client.sendText(to, 'x'));
+    assert.match(issue ?? '', /^phone number /, to);
+    assert.deepEqual(more, []);
+  }
+});
+
+test('sendContactRequest: the documented request', async () => {
+  assert.deepEqual(await sentBy(() => client.sendContactRequest('US.13491208655302741918', { body: 'Can you share your number?' })), {
+    messaging_product: 'whatsapp',
+    recipient_type: 'individual',
+    recipient: 'US.13491208655302741918',
+    type: 'interactive',
+    interactive: {
+      type: 'request_contact_info',
+      body: { text: 'Can you share your number?' },
+      action: { name: 'request_contact_info' }
+    }
+  });
+  assert.deepEqual(await issuesOf(() => client.sendContactRequest('123', undefined as never)), [
+    'phone number must have 8 to 15 digits, got 3',
+    'body is required'
+  ]);
 });
 
 test('sendUrlButton: the documented example', async () => {

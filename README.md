@@ -28,6 +28,8 @@ Then add it to your own project with the path of the clone:
 npm install ../waseel
 ```
 
+This makes only a link to the clone, so it works on your computer but not on a server or in a container. For those, run `npm pack` in the clone, copy the file `waseel-0.1.0.tgz` that it makes into your project, commit it, and run `npm install ./waseel-0.1.0.tgz`.
+
 After the first release it will be `npm install waseel`. waseel is an ES module, so use `import` and set `"type": "module"` in your `package.json`. In TypeScript, also install `@types/node` and list `"node"` under `types` in `tsconfig.json`.
 
 ## What you need from Meta
@@ -202,7 +204,7 @@ await client.markAsRead(incomingMessageId, { typingIndicator: true });
 - Every send returns `{ messageId, waId, raw }`, and for some templates `messageStatus`, which says whether Meta holds the message back to judge a new template or a large campaign first. Match `messageId` with the `id` in `events.statuses` to follow the delivery.
 - Pass `replyTo` with a message id to send a message as a reply: in the third argument of `sendText` and `sendTemplate`, and in the input object of the others. WhatsApp does not show the quoted message above a template, and a reaction cannot be a reply.
 - Pass `callbackData` in the same place to attach a text of yours, such as an order number. Every status of the message brings it back as `callbackData`. It can have up to 512 characters. A status can arrive before the send has given you the `messageId`, so if you store statuses, save a key of your own first and send it as `callbackData`.
-- Pass `identityKeyHash` in the same place when only the person you know may get the message, such as a bank statement. It needs Meta's [identity change check](https://developers.facebook.com/documentation/business-messaging/whatsapp/business-phone-numbers/phone-numbers#identity-change-check), which you turn on for your number. Incoming messages and statuses then have an `identityKeyHash` to store. If the user has changed identity since, Meta does not deliver the message, and a `failed` status brings the error code `137000`. Check in another way who has the number now, before you write to it again.
+- Pass `identityKeyHash` in the same place when only the person you know may get the message, such as a bank statement. It needs Meta's [identity change check](https://developers.facebook.com/documentation/business-messaging/whatsapp/business-phone-numbers/phone-numbers#identity-change-check), which you turn on for your number. Incoming messages and statuses then have an `identityKeyHash` to store. If the user has changed identity since, Meta does not deliver the message, and a `failed` status brings the error code `137000`. Check in another way who has the number now. Then send again without `identityKeyHash`, and store the new one that the status brings.
 - `to` is a phone number or a user id:
   - a number goes through `normalizePhone()` with no default country, so pass full international numbers. It is sent with a plus sign, because Meta puts the country code of your business number in front of a number without one;
   - a user id, such as `US.13491208655302741918`, is the `userId` of an incoming message, or the `recipientUserId` of a status. The result then has `userId` in place of `waId`. It works only from the numbers of the business that received it, and not for authentication templates, which Meta refuses with code `131062`.
@@ -244,7 +246,7 @@ if (message.type === 'image') {
 - If you turned on Meta's [No Storage](https://developers.facebook.com/documentation/business-messaging/whatsapp/no-storage) setting, Meta keeps uploads and incoming files for 1 hour only.
 - The file is held in memory. One larger than `maxBytes` is refused while it arrives, with a `WhatsAppApiError`. The default is 100 MB, the largest file that Meta passes on. When a user sends a larger one, the webhook brings the error code `131052` instead of the file, so that you can tell them. Look for it in the `errors` of an `unsupported` message and in `events.errors`.
 - The type, the content and the `filename` of an incoming file are chosen by its sender. Never use `filename` as a path on your server.
-- The access token goes with every download, so waseel only contacts `lookaside.fbsbx.com`, the media host in Meta's documentation, and the host of a `baseUrl` that you set. For a file anywhere else, even on the Graph API itself, it throws a `ConfigurationError` that names the host. If you trust that host, list it in the client option `mediaHosts`.
+- The access token goes with every download, so waseel only contacts `lookaside.fbsbx.com`, the media host in Meta's documentation, and the host of a `baseUrl` that you set. For a file anywhere else, even on the Graph API itself, it throws a `ConfigurationError` that names the host. If you trust that host, list it in the client option `mediaHosts`. It must use https.
 - An upload over Meta's size for its type is refused before it starts: 5 MB for an image, 16 MB for audio and video, 100 MB for anything else.
 - `getMedia(id)` returns the address, type and size of a file, and `deleteMedia(id)` deletes it. A large file on a slow connection can need more than the usual 30 seconds: pass `{ timeoutMs }` after the file or the message. Node's own `fetch` gives up an upload after 5 minutes all the same. For a longer one, give the client a `fetch` without that limit, such as the one of the npm package undici with `new Agent({ headersTimeout: 0, bodyTimeout: 0 })` as its `dispatcher`.
 
@@ -321,7 +323,7 @@ for await (const { name, language, status } of client.listTemplates({ messagingA
 
 All extend `WaseelError`. waseel never returns a fake result: when something is missing it throws.
 
-When the error of a send has no `code`, the message may have been sent all the same: the connection broke or the time ran out (`status` 0), a server on the way failed (such as 502), or the answer had no message id (200). If you send it again, the customer can get it twice. If you gave the message a `callbackData`, a status that brings it back later shows that it was sent.
+When the error of a send has no `code`, the message may have been sent all the same: the connection broke or the time ran out (`status` 0), a server on the way failed (such as 502), or the answer had no message id (200). If you send it again, the customer can get it twice. If you gave the message a `callbackData`, a status that brings it back later shows that Meta accepted it. If that status is `failed`, the message did not arrive.
 
 A send that succeeds means that Meta accepted the message, not that it was delivered. It can still fail later: Meta then sends a webhook with the status `failed`, whose `id` is the `messageId` of the send and whose `errors` say why. Watch `events.statuses` for it.
 

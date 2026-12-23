@@ -264,7 +264,10 @@ export function isReader(value: unknown): value is ValueReader {
 /** Request headers: a plain object, as Node and Express give them, or a Fetch `Headers` object. */
 export type HeadersSource = Record<string, string | string[] | undefined> | ValueReader;
 
-/** Header value by name, without regard to case. The first value when the header repeats. */
+/**
+ * Header value by name, without regard to case. The first value of an array. A repeated header that Node or
+ * `Headers` has joined into one text, such as `a, b`, is returned like that.
+ */
 export function getHeader(headers: HeadersSource, name: string): string | undefined {
   if (isReader(headers)) return headers.get(name) ?? undefined;
   const wanted = name.toLowerCase();

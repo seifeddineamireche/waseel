@@ -166,7 +166,8 @@ export interface SendOptions extends ReplyOption {
   /**
    * The `identityKeyHash` that you stored for the user, when the identity change check is on for your number.
    * If the user has changed identity since, Meta does not deliver the message, and a `failed` status brings
-   * the error code `137000`. Sent as `recipient_identity_key_hash`.
+   * the error code `137000`. Then find out who has the number now, send again without this, and store the new
+   * one that the status brings. Sent as `recipient_identity_key_hash`.
    * https://developers.facebook.com/documentation/business-messaging/whatsapp/business-phone-numbers/phone-numbers#identity-change-check
    */
   identityKeyHash?: string | undefined;

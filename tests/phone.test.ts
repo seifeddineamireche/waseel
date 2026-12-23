@@ -64,8 +64,39 @@ test('normalizePhone: a bracketed trunk 0 after the country code is dropped', ()
   assert.equal(normalizePhone('+966 (0) 50 123 4567'), '966501234567');
 });
 
+test('normalizePhone: a plus sign inside brackets', () => {
+  assert.equal(normalizePhone('(+966) 50 123 4567'), '966501234567');
+  assert.equal(normalizePhone('( +213) 0550 12 34 56'), '213550123456');
+  assert.throws(() => normalizePhone('(966+) 50 123 4567'), MessageInputError);
+});
+
 test('normalizePhone: bad defaultCountryCode throws ConfigurationError', () => {
-  assert.throws(() => normalizePhone('0501234567', { defaultCountryCode: '+966' }), ConfigurationError);
+  // The number 39 would drop the 0 that belongs to an Italian landline.
+  for (const bad of ['+966', '0', '1234', '', 39 as unknown as string]) {
+    assert.throws(() => normalizePhone('0501234567', { defaultCountryCode: bad }), ConfigurationError, String(bad));
+  }
+});
+
+test('normalizePhone: Hungary dials 06 before a national number, not 0', () => {
+  for (const input of ['06 20 123 4567', '+36 06 20 123 4567', '+36 20 123 4567', '020 123 4567']) {
+    assert.equal(normalizePhone(input, { defaultCountryCode: '36' }), '36201234567', input);
+  }
+  const hu = { defaultCountryCode: '36', nationalNumberLength: [8, 9] };
+  assert.equal(normalizePhone('06 1 234 5678', hu), '3612345678');
+  assert.equal(normalizePhone('06 20 123 4567', hu), '36201234567');
+});
+
+test('normalizePhone: the 8 dialled before national numbers in Russia, Kazakhstan, Belarus and Turkmenistan', () => {
+  const ru = { defaultCountryCode: '7', nationalNumberLength: 10 };
+  // Without the option 8 495 ... reads as a number in Vietnam (84).
+  for (const input of ['8 (495) 123-45-67', '495 123 45 67', '+7 495 123-45-67', '74951234567']) {
+    assert.equal(normalizePhone(input, ru), '74951234567', input);
+  }
+  assert.equal(normalizePhone('84951234567', { defaultCountryCode: '7' }), '84951234567');
+  assert.equal(normalizePhone('8 029 492-84-06', { defaultCountryCode: '375', nationalNumberLength: 9 }), '375294928406');
+  assert.equal(normalizePhone('8 65 12 34 56', { defaultCountryCode: '993', nationalNumberLength: 8 }), '99365123456');
+  // Elsewhere an 8 in front has no such meaning.
+  assert.equal(normalizePhone('8613812345678', { defaultCountryCode: '213', nationalNumberLength: 12 }), '8613812345678');
 });
 
 test('normalizePhone: a trunk 0 left after the country code is dropped', () => {
@@ -100,6 +131,22 @@ test('normalizePhone: after the country code, only a single 0 is ever dropped', 
   // Some countries have toll-free numbers that start with 00 (Uruguay, Japan), and Rwanda has landlines with 06.
   assert.equal(normalizePhone('+598 0004 123456'), '5980004123456');
   assert.equal(normalizePhone('+250 06 123456'), '25006123456');
+  assert.equal(normalizePhone('06 123456', { defaultCountryCode: '250' }), '25006123456');
+  assert.equal(normalizePhone('+250 0788 123 456'), '250788123456');
+});
+
+test('normalizePhone: a bracketed 0 is kept only where the number can start with it', () => {
+  const cases: [string, string][] = [
+    ['+226 (0)7 12 34 56', '22607123456'],
+    ['+226 (0)70 12 34 56', '22670123456'],
+    ['+225 (0)27 20 30 40 50', '2252720304050'],
+    ['+229 (0)1 97 12 34 56', '2290197123456'],
+    ['+242 (0)6 612 3456', '242066123456'],
+    ['+378 (0)549 123456', '3780549123456'],
+    ['+378 (0)66 66 12 12', '37866661212'],
+    ['+992 (0)92 777 0000', '992927770000']
+  ];
+  for (const [input, expected] of cases) assert.equal(normalizePhone(input), expected, input);
 });
 
 test('normalizePhone: a bracketed 0 before an Italian 3 could be a landline or a mobile, so it is refused', () => {

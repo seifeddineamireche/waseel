@@ -333,7 +333,7 @@ The code `190` means that the access token has expired or is not valid. Every re
 
 When the error of a send has no `code`, the message may have been sent all the same: the connection broke or the time ran out (`status` 0), a server on the way failed (such as 502), or the answer had no message id (200). If you send it again, the customer can get it twice. If you gave the message a `callbackData`, a status that brings it back later shows that Meta accepted it. If that status is `failed`, and no `delivered` or `read` comes, the message did not arrive.
 
-A send that succeeds means that Meta accepted the message, not that it was delivered. It can still fail later: Meta then sends a webhook with the status `failed`, whose `id` is the `messageId` of the send and whose `errors` say why, with the same codes. Watch `events.statuses` for it. Not every failed message should be sent again: with `131050` the customer has stopped your marketing messages, and with `131049` Meta asks you to wait at least 24 hours.
+A send that succeeds means that Meta accepted the message, not that it was delivered. It can still fail later: Meta then sends a webhook with the status `failed`, whose `id` is the `messageId` of the send and whose `errors` say why, with the same codes. Watch `events.statuses` for it. Look at the code before you send such a message again: with `131050`, for example, the customer has stopped your marketing messages.
 
 For a message that Meta could not deliver in time, [no status may come at all](https://developers.facebook.com/documentation/business-messaging/whatsapp/messages/send-messages#message-time-to-live-ttl): after 30 days by default, or 10 minutes for an authentication template, Meta drops it. If neither `delivered` nor `read` has come by then, take it as lost. A reaction is different: Meta [reports only `sent`](https://developers.facebook.com/documentation/business-messaging/whatsapp/messages/reaction-messages) for it, never `delivered` or `read`.
 
@@ -341,7 +341,7 @@ For a message that Meta could not deliver in time, [no status may come at all](h
 
 - The webhook check fails closed: a blank app secret or verify token throws `ConfigurationError`, and a missing, malformed or wrong signature is rejected.
 - Verify the signature on the raw body, then parse that same body. Never parse and re-serialize first.
-- The access token is sent only to the Graph API host, or the `baseUrl` you set, and, when you [download a file](#files), to Meta's media host and those you list in `mediaHosts`. Redirects are not followed. Never log the token, and do not log `WhatsAppApiError.body` blindly, since it can contain phone numbers.
+- The access token is sent only to the Graph API host, or the `baseUrl` you set, and, when you [download a file](#files), to Meta's media host and those you list in `mediaHosts`. Redirects are not followed. Never log the token, and do not log `WhatsAppApiError.body` blindly, since it can contain phone numbers. The id of a message can hold the customer's number too, in base64, so keep logs with ids private.
 - Webhooks can arrive more than once. Deduplicate before you act (see [Webhooks](#webhooks)).
 - Keep the access token and app secret on your server. See [SECURITY.md](SECURITY.md) to report a vulnerability.
 

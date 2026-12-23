@@ -1,3 +1,4 @@
+import { types } from 'node:util';
 import { MessageInputError } from './errors.js';
 
 /**
@@ -16,7 +17,7 @@ export type TimestampInput = Date | number | string;
 
 function toEpochMs(value: TimestampInput, label: string): number {
   let ms = Number.NaN;
-  if (value instanceof Date) {
+  if (types.isDate(value)) {
     ms = value.getTime();
   } else if (typeof value === 'number') {
     ms = value;

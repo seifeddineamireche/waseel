@@ -1,5 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { runInNewContext } from 'node:vm';
 import { SERVICE_WINDOW_MS, isWithinServiceWindow, serviceWindowEndsAt } from '../src/window.js';
 import { MessageInputError } from '../src/errors.js';
 
@@ -24,6 +25,12 @@ test('isWithinServiceWindow: after 25 hours is closed', () => {
 
 test('isWithinServiceWindow: a Date and now as a Date', () => {
   assert.equal(isWithinServiceWindow(new Date(T0), new Date(T0 + 1000)), true);
+});
+
+test('isWithinServiceWindow: a Date of another realm, as structuredClone gives in Jest', () => {
+  const other = runInNewContext(`new Date(${T0})`) as Date;
+  assert.ok(!(other instanceof Date));
+  assert.equal(isWithinServiceWindow(other, T0 + 1000), true);
 });
 
 test('isWithinServiceWindow: a webhook timestamp string is epoch seconds', () => {

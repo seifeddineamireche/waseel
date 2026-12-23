@@ -74,8 +74,8 @@ function normalize(text: string, step: (letters: string) => string = (letters) =
 const EMPHASIS_RX = /((?=\p{L})\p{Script=Arabic})\1{2,}/gu;
 // A word that is only one letter keeps two of it, so that a laugh, "ههه", is not the هـ of a Hijri year.
 const LAUGH_RX = /(?<!\p{L})((?=\p{L})\p{Script=Arabic})\1{2,}(?!\p{L})/gu;
-// So does the ل of "الله", which would look like "آلة" (machine).
-const ALLAH_RX = /(?<!\u0644)\u0644{3,}(?=\u0647(?!\p{L}))/gu;
+// So does the ل of "الله" and "اللهم". With one, "الله" would look like "آلة" (machine).
+const ALLAH_RX = /(?<!\u0644)\u0644{3,}(?=\u0647+\u0645*(?!\p{L}))/gu;
 // Where a number touches an Arabic word, as in "مقاس42". In Arabizi, as in "ch7al", a digit is a letter.
 const NUMBER_EDGE_RX = /(?<=(?=\p{L})\p{Script=Arabic})(?=[0-9])|(?<=[0-9])(?=(?=\p{L})\p{Script=Arabic})/gu;
 

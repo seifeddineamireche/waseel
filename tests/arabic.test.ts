@@ -67,7 +67,7 @@ test('a keyword is found when the customer repeats a letter for emphasis', () =>
 });
 
 test('a letter that a word has twice is found once more when it is repeated', () => {
-  for (const [text, keyword] of [['ممممتاز', 'ممتاز'], ['كيف تتتبع الطلب', 'تتبع'], ['ملاييين', 'ملايين'], ['ان شاء اللللله', 'الله']] as const) {
+  for (const [text, keyword] of [['ممممتاز', 'ممتاز'], ['كيف تتتبع الطلب', 'تتبع'], ['ملاييين', 'ملايين'], ['ان شاء اللللله', 'الله'], ['يا اللللهههه', 'الله']] as const) {
     assert.equal(found(text, [keyword]), keyword, text);
   }
 });
@@ -83,7 +83,7 @@ test('three equal letters that are not emphasis do not make another word', () =>
   assert.equal(found('اربط بووكومرس وووكومرس', ['ووكومرس'], { attachedLetters: true }), 'ووكومرس');
   assert.equal(found('مهتم بببغاء', ['ببغاء'], { attachedLetters: true }), 'ببغاء');
   // "الله" with one ل more is not "آلة" (machine), and the هـ of a Hijri year is not a laugh.
-  for (const text of ['ان شاء اللله', 'واللللله']) assert.equal(found(text, ['آلة'], { attachedLetters: true }), undefined, text);
+  for (const text of ['ان شاء اللله', 'واللللله', 'يا اللللهههه', 'الللهم']) assert.equal(found(text, ['آلة'], { attachedLetters: true }), undefined, text);
   for (const text of ['1448هـ', '1448 هـ']) assert.equal(found(text, ['ههه']), undefined, text);
   // Latin letters and digits: XXL and XXXL are two sizes, and 5000 is not 50.
   assert.equal(found('مقاس XXXL', ['xl', 'XXL']), undefined);

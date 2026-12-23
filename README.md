@@ -3,6 +3,8 @@
 [![CI](https://github.com/seifeddineamireche/waseel/actions/workflows/ci.yml/badge.svg)](https://github.com/seifeddineamireche/waseel/actions/workflows/ci.yml)
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 
+[العربية](README.ar.md)
+
 waseel is a TypeScript library for the official **WhatsApp Cloud API** (Meta Graph API). It sends messages, verifies and parses webhooks, normalizes phone numbers, and matches Arabic keywords for simple bots. It has zero runtime dependencies and uses only `fetch` and `node:crypto`.
 
 > **Unofficial.** waseel is not made, endorsed or supported by Meta or WhatsApp. It uses only the official Cloud API, never WhatsApp Web or any reverse-engineered protocol. It was written from Meta's public documentation and has **not yet been tested against a live WhatsApp Business account** (see [Limits](#limits)). Try it with the test number Meta gives you first.
@@ -34,7 +36,7 @@ You need a Meta developer app created with the WhatsApp use case. Meta's guide i
 
 | Value | Where it comes from |
 | --- | --- |
-| Access token | In the app dashboard, the API Setup panel has a button to generate a temporary token, which expires quickly. For production, create a [system user](https://developers.facebook.com/documentation/business-messaging/whatsapp/access-tokens) in Business Settings, assign it your app and your WhatsApp account, and generate a token with the `whatsapp_business_messaging` permission (the guide also lists `whatsapp_business_management` and `business_management`). |
+| Access token | In the app dashboard, the API Setup panel has a button to generate a temporary token, which expires quickly. For production, create a [system user](https://developers.facebook.com/documentation/business-messaging/whatsapp/access-tokens) in Business Settings, assign it your app, your WhatsApp account and your Messaging account, and generate a token with the `whatsapp_business_messaging` permission (the guide also lists `whatsapp_business_management` and `business_management`). |
 | Phone number id | Shown in the API Setup panel when you pick the sending number. It is not the phone number itself. Incoming webhooks also carry it as `metadata.phone_number_id`. |
 | App secret | In the app dashboard under App settings, Basic. It signs every webhook in the `X-Hub-Signature-256` header. See [Webhooks getting started](https://developers.facebook.com/docs/graph-api/webhooks/getting-started). |
 | Verify token | A string you choose yourself. You enter the same string in the app's webhook configuration, and Meta sends it back in the verification request so you can check it. |
@@ -236,6 +238,8 @@ Your webhook URL must be public and use HTTPS with a valid certificate, not a se
 - with GET, to verify it, each time you save the callback URL or the verify token;
 - with POST, for every event of the webhook fields you subscribe to. Subscribe to `messages`: it brings the incoming messages and the statuses of those you send. Without it, the verification succeeds and then nothing arrives.
 
+These functions do the work:
+
 - **`verifySubscription(query, verifyToken)`** checks `hub.mode` and `hub.verify_token` in constant time, and returns `hub.challenge` for you to send back.
 - **`verifyWebhook({ body, headers }, appSecret)`** checks `X-Hub-Signature-256`, which is `sha256=` followed by the HMAC-SHA256 of the raw body, keyed with your app secret. It checks this **before** it parses anything. A bad or missing signature throws `WebhookVerificationError`.
   - `verifySignature()` does the check alone.
@@ -250,8 +254,7 @@ Your webhook URL must be public and use HTTPS with a valid certificate, not a se
   - button (a template quick reply);
   - reaction, order, system;
   - `unsupported`, for an unknown or malformed type, with its raw object. This never throws.
-
-  Any of them can also say where it came from: `replyTo` (the message it answers), `groupId`, `forwarded`, `referral` (a Click to WhatsApp ad, with its click id) and `referredProduct` (a catalog product).
+- **Where a message comes from:** any of them can also have `replyTo` (the message it answers), `groupId`, `forwarded`, `referral` (a Click to WhatsApp ad, with its click id) and `referredProduct` (a catalog product).
 - **Statuses:** `events.statuses` holds `sent`, `delivered`, `read`, `played` (a voice message) and `failed`, or any other status string kept as it is. Each status includes `errors`, `conversation` and `pricing` when Meta sends them. Statuses can arrive late or out of order: keep the one furthest along, never replace `failed` with a late `sent`, and expect a `read` without a `delivered`. `events.errors` holds errors at the webhook level.
 - **Skipped items:** items that cannot be used, such as one with no id or a bad timestamp, are listed in `events.skipped` instead of crashing the parser.
 - **Duplicates:** a webhook can arrive more than once, and Meta retries for up to 7 days. Deduplicate messages by `id`, and statuses by `id` plus `status`, plus the participant for a message sent to a group (`participantUserId`, or `participantId` when it is missing). Answer 200 quickly and do the work afterwards.
@@ -273,8 +276,8 @@ for await (const { name, language, status } of client.listTemplates({ messagingA
 
 - `listTemplates` goes through every page. `status` limits it to templates with one status, such as `APPROVED`, and each template also has its `category`, `quality`, `rejectedReason`, `parameterFormat` and `components`. `getTemplate(id)` reads one.
 - `messagingAccountId` is the id of your Messaging account, which Meta also calls the WhatsApp Business account. The API Setup panel shows it. The default is the one in the client options.
-- The token needs the `whatsapp_business_management` permission.
-- Meta allows 200 of these requests an hour by default, so do not ask before every message.
+- The token needs the `whatsapp_business_management` permission, and its system user needs access to the Messaging account. Without them Meta refuses with code `200`.
+- Meta allows 200 of these requests an hour by default, or [5000](https://developers.facebook.com/documentation/business-messaging/whatsapp/about-the-platform#rate-limits) to an active account with a registered phone number. Each page is one request, so do not ask before every message.
 
 ## Phone numbers and Arabic keywords
 

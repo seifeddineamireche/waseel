@@ -32,7 +32,7 @@ npm run build
 2. Send it with `requestJson()` and turn a non-2xx answer into an error with `graphError()`.
 3. For an incoming type, extend the parser in `src/webhook.ts`. An unknown type must stay `unsupported`, never throw.
 4. Add tests with fixtures shaped like the documented examples: the exact URL, headers and body, each limit at its boundary, and the error paths.
-5. Update the README and `CHANGELOG.md`.
+5. Update the README and `CHANGELOG.md`. `README.ar.md` is the same text in Arabic, with the same examples. If you do not write Arabic, change only the example there and say so in the pull request.
 
 ## Before opening a pull request
 

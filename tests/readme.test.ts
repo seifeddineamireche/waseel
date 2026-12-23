@@ -1,8 +1,9 @@
 import { after, before, test } from 'node:test';
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import { connect } from 'node:net';
 import { join } from 'node:path';
+import ts from 'typescript';
 import { ServerProcess, VERIFY_TOKEN, signed, until } from './server-process.js';
 import { ROOT, path, typeProblems } from './type-check.js';
 
@@ -34,6 +35,24 @@ declare global {
 }`
   );
   assert.deepEqual(typeProblems(files), []);
+});
+
+test('README.ar.md has the same examples as README.md, apart from the comments', () => {
+  const codeOf = (file: string): string[] =>
+    examples(file).map((code) => ts.transpileModule(code, { compilerOptions: { removeComments: true, target: ts.ScriptTarget.ES2022 } }).outputText);
+  assert.deepEqual(codeOf('README.ar.md'), codeOf('README.md'));
+});
+
+test('the links of both READMEs lead to a section or a file that exists', () => {
+  for (const file of ['README.md', 'README.ar.md']) {
+    const text = readFileSync(join(ROOT, file), 'utf8');
+    // How GitHub makes the address of a section from its title.
+    const sections = [...text.matchAll(/^#{2,} (.+)$/gm)].map(([, title = '']) => title.toLowerCase().replace(/[^\p{L}\p{M}\p{N}_\- ]/gu, '').replace(/ /g, '-'));
+    const links = [...text.matchAll(/\]\(([^)\s]+)\)/g)].map(([, link = '']) => link).filter((link) => !link.startsWith('https://'));
+    assert.ok(links.length >= 8, file);
+    const broken = links.filter((link) => (link.startsWith('#') ? !sections.includes(link.slice(1)) : !existsSync(join(ROOT, link))));
+    assert.deepEqual(broken, [], file);
+  }
 });
 
 let server: ServerProcess;

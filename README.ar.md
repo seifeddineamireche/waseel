@@ -1,0 +1,334 @@
+# waseel
+
+[![CI](https://github.com/seifeddineamireche/waseel/actions/workflows/ci.yml/badge.svg)](https://github.com/seifeddineamireche/waseel/actions/workflows/ci.yml)
+[![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
+
+[English](README.md)
+
+مكتبة TypeScript للتعامل مع **واجهة WhatsApp Cloud API الرسمية** (Meta Graph API). ترسل الرسائل، وتتحقق من الـ webhooks وتقرؤها، وتوحّد أرقام الهواتف، وتطابق الكلمات المفتاحية العربية لبوتات بسيطة. ليست لها أي اعتمادية وقت التشغيل، ولا تستعمل إلا `fetch` و`node:crypto`.
+
+> **غير رسمية.** لم تصنع Meta ولا WhatsApp هذه المكتبة، ولا تعتمدها ولا تدعمها أي منهما. لا تستعمل المكتبة إلا Cloud API الرسمية، ولا تستعمل WhatsApp Web ولا أي بروتوكول مأخوذ بالهندسة العكسية. كُتبت من وثائق Meta العامة، و**لم تُجرَّب بعد على حساب WhatsApp Business حقيقي** (انظر [الحدود](#الحدود)). جرّبها أولًا برقم الاختبار الذي تعطيك إياه Meta.
+
+## التثبيت
+
+المكتبة ليست على npm بعد. إلى أن يصدر أول إصدار، ابنِها من المصدر (Node.js 20 أو أحدث):
+
+```sh
+git clone https://github.com/seifeddineamireche/waseel.git
+cd waseel
+npm ci
+npm run build
+```
+
+ثم أضفها إلى مشروعك بمسار النسخة التي عندك:
+
+```sh
+npm install ../waseel
+```
+
+بعد أول إصدار يكفي `npm install waseel`. المكتبة وحدة ES، فاستعمل `import` وضع <code dir="ltr">"type": "module"</code> في ملف `package.json`. وفي TypeScript ثبّت <code dir="ltr">@types/node</code> أيضًا، واكتب <code dir="ltr">"node"</code> ضمن `types` في `tsconfig.json`.
+
+## ما تحتاجه من Meta
+
+تحتاج إلى تطبيق على منصة مطوّري Meta أُنشئ لحالة استخدام WhatsApp. ودليل Meta لذلك هو [Get started with the Cloud API](https://developers.facebook.com/documentation/business-messaging/whatsapp/get-started). وهذا مختصره:
+
+<div dir="rtl">
+
+| القيمة | من أين تأتي |
+| --- | --- |
+| رمز الوصول (access token) | في لوحة التطبيق زر، في قسم API Setup، يولّد رمزًا مؤقتًا تنتهي صلاحيته سريعًا. وللإنتاج أنشئ [مستخدم نظام](https://developers.facebook.com/documentation/business-messaging/whatsapp/access-tokens) في Business Settings، وأسند إليه تطبيقك وحساب WhatsApp وحساب المراسلة (Messaging account)، ثم ولّد رمزًا بصلاحية `whatsapp_business_messaging` (ويذكر الدليل أيضًا `whatsapp_business_management` و`business_management`). |
+| معرّف رقم الهاتف (phone number id) | يظهر في قسم API Setup عندما تختار رقم الإرسال، وليس هو رقم الهاتف نفسه. وتحمله أيضًا الـ webhooks الواردة في `metadata.phone_number_id`. |
+| المفتاح السري للتطبيق (app secret) | في لوحة التطبيق، في App settings ثم Basic. به يُوقَّع كل webhook في الترويسة `X-Hub-Signature-256`. انظر [Webhooks getting started](https://developers.facebook.com/docs/graph-api/webhooks/getting-started). |
+| رمز التحقق (verify token) | نص تختاره بنفسك وتكتبه في إعدادات الـ webhook في التطبيق. وتعيده Meta في طلب التحقق حتى تتأكد منه. |
+
+</div>
+
+تتغير لوحة Meta مع الوقت، فاتبع صفحاتها الحالية إذا اختلف اسم ما. واحفظ القيم الأربع كلها على خادمك، خارج المستودع.
+
+## بداية سريعة
+
+أرسل نصًا:
+
+```ts
+import { WhatsAppClient, MessageInputError, WhatsAppApiError } from 'waseel';
+
+const client = new WhatsAppClient({
+  accessToken: process.env.WHATSAPP_TOKEN!,
+  phoneNumberId: process.env.WHATSAPP_PHONE_NUMBER_ID!
+});
+
+try {
+  // رقم دولي كامل، ولا بأس بالمسافات والشرطات والأقواس
+  const sent = await client.sendText('+966501234567', 'مرحبا');
+  console.log(sent.messageId);
+} catch (err) {
+  if (err instanceof MessageInputError) console.error(err.issues);
+  else if (err instanceof WhatsAppApiError) console.error(err.status, err.code, err.message);
+  else throw err;
+}
+```
+
+استقبل الـ webhooks بـ `node:http`. يُحسب التوقيع على البايتات الخام، فاقرأ جسم الطلب كما يصل، ولا تحلّله قبل ذلك:
+
+```ts
+import { createServer } from 'node:http';
+import {
+  WhatsAppClient,
+  WebhookVerificationError,
+  createKeywordRouter,
+  verifySubscription,
+  verifyWebhook,
+  type IncomingMessage
+} from 'waseel';
+
+const client = new WhatsAppClient({
+  accessToken: process.env.WHATSAPP_TOKEN!,
+  phoneNumberId: process.env.WHATSAPP_PHONE_NUMBER_ID!
+});
+
+const route = createKeywordRouter([
+  { id: 'hours', keywords: ['ساعات العمل', 'متى تفتحون'] },
+  { id: 'price', keywords: ['السعر', 'الأسعار'], attachedLetters: true }, // تطابق أيضًا "والسعر" و"للسعر"
+  { id: 'how-much', keywords: ['كم', 'بكم'], match: 'prefix' } // لا تطابق "مرحبا بكم"
+]);
+
+const MAX_BODY_BYTES = 4 * 1024 * 1024; // قد يصل حجم الطلب إلى 3 ميغابايت
+const seen = new Set<string>(); // استعمل في الإنتاج مخزنًا مشتركًا تنتهي صلاحية ما فيه
+
+async function handleMessage(message: IncomingMessage): Promise<void> {
+  const to = message.from ?? message.userId; // من له اسم مستخدم يمكنه أن يخفي رقمه
+  if (message.type !== 'text' || to === undefined || message.groupId !== undefined) return;
+  const hit = route(message.body);
+  if (hit?.rule.id === 'hours') await client.sendText(to, 'نفتح من 9 إلى 5');
+}
+
+createServer(async (req, res) => {
+  // أبقِ كل شيء هنا في الداخل: الخطأ الذي يفلت من هذه الدالة يوقف البرنامج كله
+  try {
+    const url = new URL(`http://localhost${req.url}`);
+    if (url.pathname !== '/webhook') return void res.writeHead(404).end();
+
+    if (req.method === 'GET') {
+      // طلب التحقق، ويصل عندما تحفظ العنوان في لوحة التطبيق
+      const challenge = verifySubscription(url.searchParams, process.env.WHATSAPP_VERIFY_TOKEN!);
+      return void res.writeHead(200, { 'Content-Type': 'text/plain' }).end(challenge);
+    }
+
+    // مخزن واحد: قائمة القطع قد تأخذ من الذاكرة مئات أضعاف حجم الطلب
+    const buffer = Buffer.allocUnsafe(MAX_BODY_BYTES);
+    let size = 0;
+    for await (const chunk of req) {
+      if (size + chunk.length > MAX_BODY_BYTES) return void res.writeHead(413, { Connection: 'close' }).end();
+      size += chunk.copy(buffer, size);
+    }
+    const body = buffer.subarray(0, size);
+    const events = verifyWebhook({ body, headers: req.headers }, process.env.WHATSAPP_APP_SECRET!);
+    res.writeHead(200).end(); // أجب بسرعة، ثم اعمل
+
+    // الرسالة التي قُبلت قد تفشل لاحقًا، ولا تعرف ذلك إلا من هنا
+    for (const { id, status, errors } of events.statuses) if (status === 'failed') console.error(id, errors);
+    for (const { code, title, details } of events.errors) console.error(code, title, details);
+
+    for (const message of events.messages) {
+      if (seen.has(message.id)) continue; // قد يصل الطلب نفسه أكثر من مرة
+      seen.add(message.id);
+      // فشل رد واحد يجب ألا يوقف البقية
+      await handleMessage(message).catch((err) => console.error(err instanceof Error ? err.message : err));
+    }
+  } catch (err) {
+    console.error(err instanceof Error ? err.message : err); // يذكر أيضًا أن المفتاح السري أو رمز التحقق خاطئ
+    if (!res.headersSent) res.writeHead(err instanceof WebhookVerificationError ? 401 : 500).end();
+  }
+}).listen(3000);
+```
+
+تجد بوتًا كاملًا، فيه قائمة وطلبات وموقع الزبون، في [`examples/bot.js`](examples/bot.js).
+
+أبقِ على `try` وحد الحجم والمخزن الواحد في خادمك: الخطأ الذي يفلت من دالة async يوقف البرنامج، وأي شخص يستطيع أن يطلب هذا العنوان، لأن التوقيع لا يُفحص إلا بعد قراءة الجسم. وبعد أن تجيب بـ 200 لا تعتمد على أن تعيد Meta إرسال الـ webhook: سلّم العمل إلى طابور (queue) إذا كنت لا تحتمل ضياع رسالة.
+
+في `message.from` رقم هاتف المرسل، ويقبله `sendText` كما هو. وقد يغيب إذا كان للمستخدم اسم مستخدم في WhatsApp، فأرسل عندها إلى `message.userId` كما في المثال. وللتعرّف على الشخص استعمل `message.userId` أيضًا كما تنصح Meta، فهو موجود مع رقم الهاتف وبدونه. ويتغير عندما يغيّر الشخص رقمه، فتعطيك رسالة من نوع `system` القيمتين `previousUserId` و`newUserId`، فحدّث ما خزّنته. والرسالة التي لها `groupId` كُتبت في مجموعة، و`from` هو من كتبها، فالرد على `from` يصل إليه وحده.
+
+## إرسال الرسائل
+
+```ts
+const to = '+966501234567';
+
+await client.sendText(to, 'Your order has shipped', { previewUrl: false });
+await client.sendButtons(to, {
+  body: 'Confirm your appointment?',
+  buttons: [{ id: 'yes', title: 'Yes' }, { id: 'no', title: 'No' }]
+});
+await client.sendList(to, {
+  body: 'Choose a branch',
+  buttonText: 'Branches',
+  sections: [{ title: 'Riyadh', rows: [{ id: 'olaya', title: 'Olaya', description: 'Open until 11 pm' }] }]
+});
+await client.sendTemplate(to, {
+  name: 'order_confirmation',
+  language: 'ar',
+  components: [{ type: 'body', parameters: [{ type: 'text', text: '1042' }] }]
+});
+await client.sendMedia(to, { type: 'image', link: 'https://example.com/receipts/1042.png', caption: 'Receipt' });
+await client.sendLocation(to, { latitude: 24.7136, longitude: 46.6753, name: 'Olaya branch' });
+await client.sendUrlButton(to, { body: 'Book your visit online', buttonText: 'Book now', url: 'https://example.com/book' });
+await client.sendLocationRequest(to, { body: 'Where should we deliver?' });
+await client.sendContacts(to, {
+  contacts: [{ formattedName: 'Sara, support', phones: [{ phone: '+966 50 123 4567', waId: '966501234567' }] }]
+});
+
+// معرّف رسالة وصلتك
+await client.sendReaction(to, incomingMessageId, '👍');
+await client.markAsRead(incomingMessageId, { typingIndicator: true });
+```
+
+- الدوال هي:
+  - النص والقوالب والأزرار: `sendText` و`sendTemplate` و`sendButtons` (من زر واحد إلى 3 أزرار رد) و`sendList` و`sendUrlButton` (زر واحد يفتح صفحة ويب). ويمكن أن يكون `header` في `sendButtons` أيضًا <code dir="ltr">{ type: 'image', id }</code> أو <code dir="ltr">{ type: 'image', link }</code>، ومثله مع `video` و`document`. أما في `sendUrlButton` فلا يقبل إلا `link`؛
+  - الملفات: `sendMedia` لصورة أو فيديو أو صوت أو مستند أو ملصق، بمعرّف [ملف مرفوع](#الملفات) في `id` أو برابط عام في `link`. تحتفظ Meta بملف الرابط 10 دقائق، فأعطِ الملف الذي يتغير رابطًا جديدًا. ومع `voice: true` يُرسل الملف الصوتي رسالة صوتية، ويجب أن يكون Ogg بترميز OPUS؛
+  - الموقع: `sendLocation`، و`sendLocationRequest` التي تطلب موقع المستخدم. والجواب رسالة واردة من نوع `location`؛
+  - رقم الهاتف: `sendContactRequest` تطلب من المستخدم الذي له اسم مستخدم رقم هاتفه. والجواب رسالة واردة من نوع `contacts`، فيها بطاقة قيمة `origin` فيها `contact_request`؛
+  - جهات الاتصال: `sendContacts`، والمطلوب فيها `formattedName` فقط. الهاتف الذي معه `waId` يظهر معه زر لمراسلة صاحبه، والذي ليس معه يظهر معه زر لدعوته إلى WhatsApp؛
+  - التفاعل والقراءة: `sendReaction`، و`markAsRead` التي لا ترجع شيئًا، وتعلّم أيضًا الرسائل السابقة في المحادثة مقروءة.
+- كل إرسال يرجع <code dir="ltr">{ messageId, waId, raw }</code>، ومع بعض القوالب `messageStatus` أيضًا، وهي تقول متى تؤخّر Meta الرسالة لتقيّم قالبًا جديدًا. قارن `messageId` مع `id` في `events.statuses` لتتابع التوصيل.
+- للرد على رسالة مرّر معرّفها في `replyTo`: في الوسيط الثالث لـ `sendText` و`sendTemplate`، وداخل كائن المدخلات في البقية. ولا يُظهر WhatsApp الرسالة المقتبسة فوق القالب، ولا يمكن أن يكون التفاعل ردًا.
+- لإرفاق نص خاص بك، مثل رقم الطلب، مرّر `callbackData` في المكان نفسه. وتعيده كل حالة من حالات الرسالة في `callbackData`. وأقصاه 512 حرفًا.
+- المستلم `to` رقم هاتف أو معرّف مستخدم:
+  - رقم الهاتف يمر على <code dir="ltr">normalizePhone()</code> بلا دولة افتراضية، فمرّر أرقامًا دولية كاملة. ويُرسل بعلامة الجمع، لأن Meta تضع مفتاح دولة رقمك التجاري أمام الرقم الذي لا علامة له؛
+  - معرّف المستخدم، مثل `US.13491208655302741918`، هو `userId` في رسالة واردة، أو `recipientUserId` في حالة رسالة. ويكون في النتيجة عندها `userId` بدل `waId`. ولا يعمل إلا من أرقام الشركة التي وصل إليها، ولا مع قوالب المصادقة، فترفضها Meta بالرمز `131062`.
+- الحدود التي توثقها Meta تُفحص قبل إرسال أي شيء: النص 4096 حرفًا، وعنوان الزر 20، والقائمة 10 صفوف على الأكثر، والتعليق 1024، وغيرها. ويسرد `MessageInputError` كل المشاكل دفعة واحدة. والجدول الكامل في `MESSAGE_LIMITS`. ويُرسل شيئان كما هما، لأن المكتبة لا تستطيع الحكم عليهما:
+  - مكوّنات القالب `components`، لأن حدودها تتبع النص المعتمد. وأنواعها معرّفة لكل قالب توثقه Meta، مثل القسائم والشرائح (carousel) وكلمات المرور لمرة واحدة. ورمّز قيمة زر الرابط بنفسك (`encodeURIComponent`)؛
+  - صيغة ملف الوسائط: انظر [الأنواع المدعومة](https://developers.facebook.com/documentation/business-messaging/whatsapp/business-phone-numbers/media#supported-media-types) عند Meta.
+- الإصدار الافتراضي من Graph API هو `DEFAULT_GRAPH_API_VERSION`. ثبّت إصدارًا آخر بـ `apiVersion`. ويُترك الطلب بعد 30 ثانية، أو بعد `timeoutMs` التي تحددها. ويمكنك أن تمرّر `fetch` خاصة بك، من أجل proxy مثلًا.
+- ترفض Meta الرسائل السريعة أكثر من اللازم: بالرمز `130429` فوق طاقة رقمك (80 رسالة في الثانية افتراضيًا)، وبالرمز `131056` فوق رسالة كل 6 ثوانٍ إلى المستخدم نفسه، بعد دفعة لا تزيد على 45. وخيار العميل `maxRetries` (من 0 إلى 5، ومعطّل افتراضيًا) يعيد إرسال الرسالة المرفوضة بعد ثانية إلى ثانيتين، ثم 4 إلى 8، ثم 16 إلى 32 وهكذا، [كما تنصح Meta](https://developers.facebook.com/documentation/business-messaging/whatsapp/about-the-platform#rate-limits). وقبل أن تفعّله اعلم أن:
+  - أي فشل آخر لا يُعاد أبدًا، لأن الزبون قد يستلم الرسالة مرتين بعد انتهاء المهلة أو خطأ في الخادم؛
+  - الرفض قد يصل لاحقًا أيضًا، في حالة `failed` بالرموز نفسها. وهذا تعالجه أنت؛
+  - الإرسال مع القيمة 5 قد يبقى معلّقًا 11 دقيقة ونصف الدقيقة، زيادة على مدة الطلبات. فأجب عن الـ webhook قبل أن ترسل، ولا تجعل زبائن آخرين ينتظرون ذلك الإرسال. والرسالة المنتظِرة في الذاكرة فقط، وتضيع إذا توقف البرنامج؛
+  - رسالة ترسلها لاحقًا قد تصل قبل رسالة تنتظر. فللحفاظ على الترتيب انتظر كل إرسال إلى المستخدم قبل الذي يليه. وتُعاد `markAsRead` بالطريقة نفسها.
+- إذا كان رمزك يصل إلى أكثر من حساب مراسلة لهذا الرقم، فضع `messagingAccountId` في خيارات العميل حتى [تحاسب Meta الحساب الصحيح](https://developers.facebook.com/documentation/business-messaging/whatsapp/account-model-evolution/messaging). وفي غير ذلك اتركه.
+- لا يرجع العميل نتيجة مزيفة أبدًا: الجواب 2xx الذي ليس فيه معرّف رسالة يرمي `WhatsAppApiError`. ورمز الوصول في حقل خاص، ولا يظهر أبدًا في الأخطاء ولا النتائج ولا <code dir="ltr">JSON.stringify(client)</code>، حتى لو اقتبسه الجواب.
+
+### الملفات
+
+```ts
+import { readFile, writeFile } from 'node:fs/promises';
+
+// ارفع الملف مرة وأرسله مرات: يبقى محفوظًا 30 يومًا
+const { id } = await client.uploadMedia({
+  data: await readFile('menu.pdf'),
+  mimeType: 'application/pdf',
+  filename: 'menu.pdf'
+});
+await client.sendMedia(to, { type: 'document', id, filename: 'menu.pdf', caption: 'قائمة الطعام' });
+
+// نزّل ما أرسله لك مستخدم. الرسالة هنا إحدى الرسائل الواردة
+if (message.type === 'image') {
+  const { data, mimeType } = await client.downloadMedia(message);
+  if (mimeType === 'image/jpeg') await writeFile(`${message.mediaId}.jpg`, data);
+}
+```
+
+- تأخذ `downloadMedia` رسالة واردة فيها صورة أو فيديو أو صوت أو مستند أو ملصق، أو معرّف ملف تابع لرقم العميل نفسه. وتحتفظ Meta بالملفات الواردة 7 أيام. ويعمل العنوان الذي في الرسالة 5 دقائق، وبعدها تطلب المكتبة عنوانًا جديدًا.
+- إذا فعّلت عند Meta إعداد [No Storage](https://developers.facebook.com/documentation/business-messaging/whatsapp/no-storage)، فإنها تحتفظ بالملفات المرفوعة والواردة ساعة واحدة فقط.
+- يُحفظ الملف في الذاكرة. ويُرفض أثناء وصوله إذا كان أكبر من `maxBytes`. والقيمة الافتراضية 100 ميغابايت، وهي أكبر ما تسمح Meta للمستخدم بإرساله.
+- نوع الملف الوارد ومحتواه واسمه في `filename` كلها من اختيار المرسل. فلا تستعمل `filename` أبدًا مسارًا على خادمك.
+- يذهب رمز الوصول مع كل تنزيل، ولذلك لا تتصل المكتبة إلا بـ `lookaside.fbsbx.com`، وهو مضيف الوسائط في وثائق Meta، وبمضيف `baseUrl` الذي حددته. وترمي لأي ملف في مكان آخر `ConfigurationError` يذكر اسم المضيف. فإن كنت تثق به فأضفه إلى خيار العميل `mediaHosts`.
+- الرفع الذي يتجاوز الحجم الذي تسمح به Meta لنوعه يُرفض قبل أن يبدأ: 5 ميغابايت للصورة، و16 للصوت والفيديو، و100 لغيرها.
+- ترجع <code dir="ltr">getMedia(id)</code> عنوان الملف ونوعه وحجمه، وتحذفه <code dir="ltr">deleteMedia(id)</code>. وقد يحتاج ملف كبير على اتصال بطيء إلى أكثر من 30 ثانية المعتادة: مرّر <code dir="ltr">{ timeoutMs }</code> بعد الملف أو الرسالة.
+
+## استقبال الـ webhooks
+
+يجب أن يكون عنوان الـ webhook عامًا، وأن يستعمل HTTPS بشهادة صالحة غير موقّعة ذاتيًا (انظر [Create a webhook endpoint](https://developers.facebook.com/documentation/business-messaging/whatsapp/webhooks/create-webhook-endpoint) عند Meta). وتطلبه Meta بطريقتين:
+- بـ GET للتحقق منه، كلما حفظت العنوان أو رمز التحقق؛
+- بـ POST لكل حدث في حقول الـ webhook التي تشترك فيها. اشترك في `messages`: هو الذي يأتي بالرسائل الواردة وبحالات الرسائل التي ترسلها. وبدونه ينجح التحقق ثم لا يصل شيء.
+
+وهذه الدوال تقوم بالعمل:
+
+- الدالة **<code dir="ltr">verifySubscription(query, verifyToken)</code>** تفحص `hub.mode` و`hub.verify_token` في زمن ثابت، وترجع `hub.challenge` لتجيب به.
+- الدالة **<code dir="ltr">verifyWebhook({ body, headers }, appSecret)</code>** تفحص `X-Hub-Signature-256`، وهي <code dir="ltr">sha256=</code> يليها HMAC-SHA256 للجسم الخام، ومفتاحه هو المفتاح السري للتطبيق. وتفحصها **قبل** أن تحلّل أي شيء. والتوقيع الخاطئ أو الناقص يرمي `WebhookVerificationError`.
+  - الفحص وحده في <code dir="ltr">verifySignature()</code>.
+  - التحليل وحده في <code dir="ltr">parseWebhook()</code>، لمحتوى سبق أن تحققت منه.
+- يجب أن يكون `body` هو النص أو البايتات الخام. ومع Express استعمل على هذا المسار <code dir="ltr">express.raw({ type: 'application/json' })</code> وليس <code dir="ltr">express.json()</code>. ويقبل `headers` و`query` كائنات عادية مثل `req.headers` و`req.query` في Express، أو `Headers` و`URLSearchParams` من طلب Fetch.
+- رمز التحقق الفارغ أو المفتاح السري الفارغ يرمي `ConfigurationError`. فلا ينجح الفحص افتراضيًا أبدًا.
+- **الرسائل:** في `events.messages` اتحاد أنواع (union) على `type`، فيحصر TypeScript كل حالة:
+  - نص؛
+  - صورة أو فيديو أو صوت أو مستند أو ملصق؛
+  - موقع أو جهات اتصال؛
+  - تفاعلية `interactive` (رد زر أو اختيار من قائمة، في `reply`)؛
+  - زر `button` (رد سريع في قالب)؛
+  - تفاعل بإيموجي أو طلب شراء أو رسالة نظام؛
+  - نوع `unsupported`، لما هو مجهول أو مشوّه، ومعه الكائن الخام. وهذا لا يرمي خطأ أبدًا.
+- **من أين جاءت الرسالة:** يمكن أن يكون في أي منها أيضًا `replyTo` (الرسالة التي ترد عليها) و`groupId` و`forwarded` و`referral` (إعلان Click to WhatsApp، ومعه معرّف النقرة) و`referredProduct` (منتج من الكتالوج).
+- **الحالات:** في `events.statuses` القيم `sent` و`delivered` و`read` و`played` (رسالة صوتية) و`failed`، أو أي نص آخر كما هو. ومع كل حالة `errors` و`conversation` و`pricing` عندما ترسلها Meta. وقد تصل الحالات متأخرة أو بغير ترتيب: احتفظ بأبعدها تقدمًا، ولا تستبدل `failed` بـ `sent` متأخرة، وتوقّع `read` بلا `delivered`. وفي `events.errors` الأخطاء التي على مستوى الـ webhook.
+- **ما تُرك:** العناصر التي لا يمكن استعمالها، مثل عنصر بلا معرّف أو بتاريخ خاطئ، تُذكر في `events.skipped` بدل أن يتوقف التحليل.
+- **التكرار:** قد يصل الـ webhook أكثر من مرة، وتعيد Meta المحاولة إلى 7 أيام. احذف المكرر من الرسائل بـ `id`، ومن الحالات بـ `id` مع `status`، ومعهما المشارك في الرسالة المرسلة إلى مجموعة (`participantUserId`، أو `participantId` إذا غاب). أجب بـ 200 بسرعة ثم اعمل بعدها.
+- **حقول الـ webhook الأخرى:** لا يُحلَّل إلا الحقل `messages`. فإذا اشتركت في غيره، مثل `message_template_status_update` أو `user_preferences`، كانت النتائج فارغة: تحقق منها بـ <code dir="ltr">verifySignature()</code> واقرأ الجسم بنفسك.
+
+## نافذة 24 ساعة والقوالب
+
+لا تسمح Meta بالرسائل الحرة (غير القوالب) إلا خلال 24 ساعة من آخر رسالة أو مكالمة من الزبون إليك. وخارج هذه النافذة يجب أن ترسل قالبًا معتمدًا بـ <code dir="ltr">sendTemplate()</code>. تُنشأ القوالب وتُعتمد في WhatsApp Manager عند Meta وليس بهذه المكتبة، لكن المكتبة تستطيع [قراءتها](#قراءة-قوالبك). انظر [وثائق الرسائل](https://developers.facebook.com/documentation/business-messaging/whatsapp/messages/send-messages#customer-service-windows) عند Meta.
+
+تحسب <code dir="ltr">isWithinServiceWindow(lastUserMessageAt, now?)</code> و<code dir="ltr">serviceWindowEndsAt(lastUserMessageAt)</code> التواريخ. وتأخذان `Date` مثل `message.timestamp`، أو ميلي ثانية منذ 1970، أو نص ISO ينتهي بـ `Z` أو بفرق توقيت (وبدونه يُقرأ بتوقيت خادمك)، أو نص `timestamp` كما يأتي في الـ webhook (ثوانٍ منذ 1970). ولا تفرض المكتبة النافذة عند الإرسال. تبلّغ Meta عن رسالة خارجها بالرمز `131047`، إما فورًا في `WhatsAppApiError` أو لاحقًا في حالة `failed` تصلك في الـ webhook.
+
+### قراءة قوالبك
+
+```ts
+for await (const { name, language, status } of client.listTemplates({ messagingAccountId: '102290129340398' })) {
+  console.log(name, language, status); // لا يُرسل إلا القالب المعتمد
+}
+```
+
+- تمر `listTemplates` على كل الصفحات. ويحصرها `status` في القوالب التي لها حالة واحدة، مثل `APPROVED`. ولكل قالب أيضًا `category` و`quality` و`rejectedReason` و`parameterFormat` و`components`. وتقرأ <code dir="ltr">getTemplate(id)</code> قالبًا واحدًا.
+- القيمة `messagingAccountId` هي معرّف حساب المراسلة، وتسميه Meta أيضًا حساب WhatsApp Business. ويظهر في قسم API Setup. وإذا لم تكتبه استُعمل الذي في خيارات العميل.
+- يحتاج الرمز إلى صلاحية `whatsapp_business_management`، ويحتاج مستخدم النظام الذي ولّده إلى الوصول إلى حساب المراسلة. وبدونهما ترفض Meta الطلب بالرمز `200`.
+- تسمح Meta بـ 200 من هذه الطلبات في الساعة افتراضيًا، أو [5000](https://developers.facebook.com/documentation/business-messaging/whatsapp/about-the-platform#rate-limits) لحساب نشط له رقم هاتف مسجّل. وكل صفحة طلب واحد، فلا تسأل قبل كل رسالة.
+
+## أرقام الهواتف والكلمات المفتاحية العربية
+
+- ترجع <code dir="ltr">normalizePhone(input, { defaultCountryCode?, nationalNumberLength? })</code> أرقامًا فقط، مع مفتاح الدولة وبلا علامة الجمع، وهي صيغة `wa_id`. وقد يختلف الاثنان مع ذلك (تذكر Meta البرازيل والمكسيك)، فخزّن `waId` الذي يأتي من الإرسال أو من الـ webhook إذا كنت تحتاج إلى التعرّف على الزبون لاحقًا. وتقبل المسافات والشرطات والأقواس، والبادئة `+` أو `00`، والأرقام العربية المشرقية والفارسية. ويجب أن تكون النتيجة من 8 إلى 15 رقمًا، وإلا رمت `MessageInputError`. ولا تُخمَّن الدولة أبدًا:
+  - الرقم الوطني الذي يبدأ بـ `0` يحتاج إلى `defaultCountryCode`.
+  - الرقم الوطني المكتوب بلا `0`، مثل `550123456`، يشبه رقمًا دوليًا. ولقبوله حدّد طول أرقامك الوطنية: <code dir="ltr">{ defaultCountryCode: '213', nationalNumberLength: 9 }</code>. وافعل ذلك أيضًا حيث لا يكون في الأرقام الوطنية `0` أبدًا (تونس وقطر والكويت والبحرين وعُمان وإسبانيا) أو حيث يُطلب قبلها `8` (روسيا وكازاخستان وبيلاروس وتركمانستان).
+  - الصفر `0` الباقي بعد مفتاح الدولة، كما في <code dir="ltr">+213 0550123456</code>، يُحذف حيث لا يُطلب إلا داخل البلد، ويبقى حيث هو جزء من الرقم (الهواتف الثابتة في إيطاليا، وكوت ديفوار).
+- تحذف <code dir="ltr">normalizeArabic(text)</code> التشكيل والتطويل والإيموجي، وتوحّد أشكال الألف والياء والتاء المربوطة وحرفي «ی» و«ک» الفارسيين، وتحوّل الأرقام العربية المشرقية والفارسية إلى 0-9، والحروف اللاتينية إلى حروف صغيرة، وعلامات الترقيم إلى مسافات.
+- الدالتان <code dir="ltr">matchKeywords(text, rules)</code> و<code dir="ltr">createKeywordRouter(rules)</code> توحّدان الطرفين وترجعان أول قاعدة تطابق. والقاعدة تطابق كلمات كاملة افتراضيًا، فلا تطابق الكلمة المفتاحية أبدًا داخل كلمة أخرى. ويوجد أيضًا <code dir="ltr">match: 'exact'</code> و<code dir="ltr">'prefix'</code>. ولا تأتي المكتبة بأي قوائم كلمات.
+- تُكتب بعض الحروف العربية ملتصقة بالكلمة التالية، فلا تطابق "والسعر" و"للسعر" الكلمة المفتاحية "السعر". ضع `attachedLetters: true` في القاعدة لتطابقها أيضًا إذا سبقتها و أو ف أو ب أو ل أو ال. ولا يميّز هذا الخيار الحرف الملتصق من أول حرف في كلمة أخرى: "كرة" تطابق أيضًا "بكرة" (غدًا). فلا تستعمله إلا مع كلمة لا تصير كلمة أخرى بهذه الطريقة، واكتب الأشكال التي تريدها بنفسك في غيرها. ومع كلمة سؤال قصيرة مثل "كم"، يُبعد <code dir="ltr">match: 'prefix'</code> تحيات مثل "مرحبا بكم".
+
+## الأخطاء
+
+<div dir="rtl">
+
+| الخطأ | متى |
+| --- | --- |
+| `MessageInputError` | رسالة تخالف حدًا موثقًا، أو رقم هاتف أو تاريخ غير صالح. وفي `issues` كل المشاكل. ولم يُرسل شيء. |
+| `ConfigurationError` | خيار ناقص أو مشوّه: رمز وصول أو مفتاح سري أو رمز تحقق فارغ، أو `defaultCountryCode` خاطئ، أو قواعد كلمات لا يمكن أن تعمل. |
+| `WhatsAppApiError` | أجابت Graph API بخطأ، أو لم يصل جواب كامل. وفي `status` حالة HTTP، أو `0` بعد خطأ في الشبكة أو انتهاء المهلة. ابنِ معالجتك على `code` و`details` كما تنصح Meta. ويطلب دعم Meta قيمة `fbtraceId`، وفي `body` الجواب نفسه. |
+| `WebhookVerificationError` | التوقيع أو رمز التحقق ناقص أو خاطئ، أو المحتوى ليس من webhook لـ WhatsApp. |
+
+</div>
+
+كلها ترث `WaseelError`. ولا ترجع المكتبة نتيجة مزيفة أبدًا: إذا نقص شيء رمت خطأ.
+
+لا تثبت قيمة `status` التي هي `0` أن الرسالة لم تُرسل: فقد يكون الطلب وصل إلى Meta قبل انقطاع الاتصال. وإذا أرسلتها مرة أخرى فقد يستلمها الزبون مرتين.
+
+نجاح الإرسال يعني أن Meta قبلت الرسالة، لا أنها وصلت. فقد تفشل لاحقًا: ترسل Meta عندها webhook بالحالة `failed`، وفي `id` منها قيمة `messageId` التي رجعت من الإرسال، وفي `errors` السبب. راقب `events.statuses` من أجل ذلك.
+
+## الأمان
+
+- فحص الـ webhook يفشل بأمان: المفتاح السري أو رمز التحقق الفارغ يرمي `ConfigurationError`، والتوقيع الناقص أو المشوّه أو الخاطئ يُرفض.
+- تحقق من التوقيع على الجسم الخام، ثم حلّل الجسم نفسه. ولا تحلّله ثم تعد كتابته قبل ذلك أبدًا.
+- لا يُرسل رمز الوصول إلا إلى مضيف Graph API، أو `baseUrl` الذي تحدده، وإلى مضيف الوسائط عند Meta عندما [تنزّل ملفًا](#الملفات). ولا تُتبع إعادات التوجيه. لا تكتب الرمز في السجلات أبدًا، ولا تكتب `WhatsAppApiError.body` فيها دون نظر، فقد يحتوي على أرقام هواتف.
+- قد يصل الـ webhook أكثر من مرة. احذف المكرر قبل أن تتصرف (انظر [استقبال الـ webhooks](#استقبال-الـ-webhooks)).
+- احفظ رمز الوصول والمفتاح السري على خادمك. وللإبلاغ عن ثغرة انظر [SECURITY.md](SECURITY.md).
+
+## الحدود
+
+- لم تُجرَّب المكتبة بعد على حساب WhatsApp Business حقيقي. تتبع الطلبات وفحوص الـ webhook وثائق Meta العامة، وتستعمل الاختبارات أجوبة وهمية ومحتويات على شكل الأمثلة الموثقة. فتوقّع اختلافات إلى أن يشغّلها أحد على حساب حقيقي، ونرجو الإبلاغ عنها.
+- لا إرسال إلى المجموعات، ولا إنشاء قوالب أو تعديلها، ولا Flows، ولا رسائل كتالوج أو تجارة.
+- إصدار Graph API قيمة افتراضية يمكنك تغييرها. وتوقف Meta الإصدارات القديمة مع الوقت.
+- ليست على npm بعد.
+
+## المساهمة
+
+انظر [CONTRIBUTING.md](CONTRIBUTING.md).
+
+## الرخصة
+
+رخصة MIT. انظر [LICENSE](LICENSE).

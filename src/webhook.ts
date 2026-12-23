@@ -278,7 +278,8 @@ export interface IncomingSystemMessage extends IncomingMessageBase {
 
 /**
  * Any message this library does not model, and any known type whose payload is malformed. The
- * original object is in `raw`. Never thrown on.
+ * original object is in `raw`. Never thrown on. An update of this library can give a message of this kind a
+ * type of its own, so to handle one yourself look at `raw.type` before `type`.
  */
 export interface IncomingUnsupportedMessage extends IncomingMessageBase {
   type: 'unsupported';
@@ -296,6 +297,7 @@ export interface IncomingUnsupportedMessage extends IncomingMessageBase {
   errors: WebhookErrorDetail[];
 }
 
+/** An update can add types, so keep a `default` branch in a `switch` on `type`. */
 export type IncomingMessage =
   | IncomingTextMessage
   | IncomingImageMessage

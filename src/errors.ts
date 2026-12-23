@@ -41,7 +41,7 @@ export class WhatsAppApiError extends WaseelError {
   /**
    * `error.code`, such as 131047. Without it Meta did not clearly refuse the message: the connection broke
    * or the time ran out, a server on the way failed, or the answer had no message id. The message may have
-   * been sent, so if you send it again it can arrive twice.
+   * been sent, so if you send it again it can arrive twice. A file larger than `maxBytes` has none either.
    */
   readonly code: number | undefined;
   /** `error.error_subcode`. Meta calls it deprecated and does not return it from v16.0 on. */

@@ -32,7 +32,7 @@ import type { ListTemplatesOptions, TemplateInfo } from './templates.js';
  * Graph API version used when `apiVersion` is not given. Taken from Meta's changelog, which lists
  * v27.0 as the current version (introduced 2026-11-04):
  * https://developers.facebook.com/documentation/development/graph-api/changelog
- * Override it with the `apiVersion` option.
+ * An update of this library can change it. Set the `apiVersion` option to stay on one version.
  */
 export const DEFAULT_GRAPH_API_VERSION = 'v27.0';
 

@@ -40,4 +40,13 @@ npm run build
 - The README and `CHANGELOG.md` are updated if behaviour changed.
 - Commits carry your own name and email. Describe what changed and why.
 
+## Releasing (for the maintainer)
+
+npm does not let you change the README or the changelog of a version once it is published, so first:
+
+1. In `CHANGELOG.md`, put the date in place of `(unreleased)`.
+2. For the first release, in `README.md` and `README.ar.md`, make the Install section start with `npm install waseel`, and remove "not on npm yet" there and under Limits. The first lines of `CHANGELOG.md` say it too.
+3. Look at the list of files from `npm pack --dry-run`, then run `npm publish`, which first runs the type check, the tests and the build.
+4. Tag the commit with the version, such as `v0.1.0`, and push the tag.
+
 By contributing you agree that your work is released under the MIT license.

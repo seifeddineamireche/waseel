@@ -244,7 +244,7 @@ if (message.type === 'image') {
 
 - `downloadMedia` takes an incoming image, video, audio, document or sticker message, or the id of a file of the client's own number. Meta keeps incoming files for 7 days. The address in a message works for 5 minutes, and after that waseel asks for a new one. The `mimeType` can have parameters: a voice message is `audio/ogg; codecs=opus`.
 - If you turned on Meta's [No Storage](https://developers.facebook.com/documentation/business-messaging/whatsapp/no-storage) setting, Meta keeps uploads and incoming files for 1 hour only.
-- The file is held in memory. One larger than `maxBytes` is refused while it arrives, with a `WhatsAppApiError`. The default is 100 MB, the largest file that Meta passes on. When a user sends a larger one, the webhook brings the error code `131052` instead of the file, so that you can tell them. Look for it in the `errors` of an `unsupported` message and in `events.errors`.
+- The file is held in memory. One larger than `maxBytes` is refused while it arrives, with a `WhatsAppApiError`. The default is 100 MB, the largest file that Meta passes on. When a user sends a larger one, the webhook brings the error code `131052` instead of the file, so that you can tell them. Look for it in the `errors` of an `unsupported` message and in `events.errors`. With a smaller `maxBytes` of your own, compare it with the `fileSize` from `getMedia(id)` first if you want to tell the user, because the error has no `code`.
 - The type, the content and the `filename` of an incoming file are chosen by its sender. Never use `filename` as a path on your server.
 - The access token goes with every download, so waseel only contacts `lookaside.fbsbx.com`, the media host in Meta's documentation, and the host of a `baseUrl` that you set. For a file anywhere else, even on the Graph API itself, it throws a `ConfigurationError` that names the host. If you trust that host, list it in the client option `mediaHosts`. It must use https.
 - An upload over Meta's size for its type is refused before it starts: 5 MB for an image, 16 MB for audio and video, 100 MB for anything else.
@@ -348,6 +348,7 @@ For a message that Meta could not deliver in time, [no status may come at all](h
 - No sending to groups, no creating or changing of templates, no Flows, no catalog or commerce messages.
 - Marketing templates, such as offers and coupons, have an end date here. waseel uses the Cloud API, and Meta [stops marketing messages on it](https://developers.facebook.com/documentation/business-messaging/whatsapp/marketing-messages/overview) on October 13, 2027. A Messaging account created on or after April 13, 2027 cannot send them there at all. Both then need Meta's Marketing Messages API, which waseel does not support. Utility and authentication templates, and all other messages, are not affected.
 - The Graph API version is a default that you can override. Meta retires old versions over time.
+- An update of waseel can bring a newer default Graph API version, and new message types and fields. Set `apiVersion` to stay on one version, and keep a `default` branch in a `switch` on `message.type`. A message that is `unsupported` today can have a type of its own later, so if you handle one yourself, look at `message.raw.type` first.
 - Not on npm yet.
 
 ## Contributing

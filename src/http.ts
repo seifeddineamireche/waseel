@@ -39,7 +39,7 @@ export interface JsonResponse {
 }
 
 export interface FetchOptions {
-  /** fetch implementation. Default: the global fetch. */
+  /** fetch implementation. Default: the global fetch. It must honour the `signal` it is given, or `timeoutMs` has no effect. */
   fetch?: typeof fetch | undefined;
   /** Timeout of each request, in milliseconds: an integer from 1 to 2147483647. Default 30000. */
   timeoutMs?: number | undefined;
@@ -80,9 +80,13 @@ function withoutToken(text: string, token: string | undefined): string {
 
 /** Whether the token is in what a log would show of an error. */
 function showsToken(err: unknown, token: string | undefined): boolean {
+  // On Bun, this inspect shows a Headers or Request object as empty, and the one that the console uses does not.
+  const { Bun } = globalThis as { Bun?: { inspect: typeof inspect } };
   try {
     // A Headers or Request object shows its content only with customInspect, and other objects can hide some with it.
-    return [true, false].some((customInspect) => quotesToken(inspect(err, { depth: 5, customInspect }), token));
+    return [inspect, Bun?.inspect].some((show) =>
+      [true, false].some((customInspect) => show !== undefined && quotesToken(show(err, { depth: 5, customInspect }), token))
+    );
   } catch {
     return true; // The error has an inspect method that throws.
   }

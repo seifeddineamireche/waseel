@@ -1,7 +1,9 @@
 /** Whether a class that extends an error defines a `name` itself, such as a getter. */
 function definesName(prototype: object | null): boolean {
   if (prototype === null || prototype === Error.prototype) return false;
-  return Object.hasOwn(prototype, 'name') || definesName(Object.getPrototypeOf(prototype) as object | null);
+  const own = Object.getOwnPropertyDescriptor(prototype, 'name');
+  // "Error" is a copy of the name of Error.prototype, which vitest makes when it spies on a package.
+  return (own !== undefined && own.value !== 'Error') || definesName(Object.getPrototypeOf(prototype) as object | null);
 }
 
 export class WaseelError extends Error {

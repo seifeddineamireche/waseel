@@ -126,3 +126,9 @@ test('WhatsAppApiError: keeps the cause', () => {
   const err = new WhatsAppApiError(0, 'request failed', {}, { cause });
   assert.equal(err.cause, cause);
 });
+
+test('WaseelError: a copy of the name "Error" on the prototype, as vitest makes in spy mode, is not a name', () => {
+  class SpiedError extends WaseelError {}
+  Object.defineProperty(SpiedError.prototype, 'name', { value: 'Error', writable: true, configurable: true });
+  assert.equal(new SpiedError('x').name, 'SpiedError');
+});

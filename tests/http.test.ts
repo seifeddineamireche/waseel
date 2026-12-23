@@ -259,6 +259,22 @@ test('requestJson: the token is sent as a bearer token and kept out of the answe
   await assert.rejects(requestJson({ ...request, token: 't' }, failing.options), /request failed: fetch failed/);
 });
 
+test('requestJson: on Bun, an error is kept back when only the inspect of Bun shows the token in it', async () => {
+  const token = 'EAAJB1x2y3z4';
+  const { options } = mockFetch(() => {
+    throw new TypeError('fetch failed');
+  });
+  Object.assign(globalThis, { Bun: { inspect: () => `Headers { "authorization": "Bearer ${token}" }` } });
+  try {
+    await assert.rejects(requestJson({ method: 'GET', url: URL_X, headers: {}, token }, options), (err: unknown) => {
+      assert.match(String(err), /details withheld/);
+      return err instanceof WhatsAppApiError && err.cause === undefined;
+    });
+  } finally {
+    Reflect.deleteProperty(globalThis, 'Bun');
+  }
+});
+
 /** An answer that never comes: it fails when the request is aborted. If that does not happen, the test fails and does not hang. */
 function untilAborted(init: RequestInit | undefined): Promise<never> {
   return new Promise((_resolve, reject) => {

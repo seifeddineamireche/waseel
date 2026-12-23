@@ -158,6 +158,7 @@ test('the example bot: does not answer a repeated webhook, a group, a reaction, 
   // number that is also in the WhatsApp Business app.
   await say({ type: 'unsupported', errors: [{ code: 131060 }] }, { from });
   assert.equal(bot.sent.length, before + 2);
+  assert.match(bot.logged, /ignored a message to the phone number id 106540352242923\n/, 'or a wrong id in .env would leave no trace');
 });
 
 test('the example bot: verifies the webhook, and refuses a wrong token or signature', async () => {

@@ -137,7 +137,11 @@ function handle(message) {
   seen.add(message.id);
   if (seen.size > 10_000) seen.delete(/** @type {string} */ (seen.values().next().value));
 
-  if (message.phoneNumberId !== client.phoneNumberId) return; // written to another number of the same app
+  if (message.phoneNumberId !== client.phoneNumberId) {
+    // Written to another number of the same app. If it was this one, WHATSAPP_PHONE_NUMBER_ID is wrong.
+    console.log('ignored a message to the phone number id', message.phoneNumberId);
+    return;
+  }
   const to = message.from ?? message.userId; // a customer with a username can hide their number
   const user = message.userId ?? message.from; // Meta advises to recognize people by the user id
   if (to === undefined || user === undefined || message.groupId !== undefined) return;

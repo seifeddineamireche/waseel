@@ -6,14 +6,14 @@ export class WaseelError extends Error {
 }
 
 /**
- * An option is missing or malformed: an empty token or secret, a bad defaultCountryCode, or keyword
- * rules that cannot work.
+ * A setting is missing or malformed: an option of the client, `timeoutMs`, a secret or verify token,
+ * `defaultCountryCode`, or keyword rules that cannot work. Also a media file on a host that is not allowed.
  */
 export class ConfigurationError extends WaseelError {}
 
 /**
- * A value is invalid, for example a button title that is too long, a phone number or a date.
- * `issues` lists every problem. Nothing was sent.
+ * What was given to a method is invalid, for example a button title that is too long, a phone number, an id,
+ * a date, `maxBytes` or `pageSize`. `issues` lists every problem. Nothing was sent.
  */
 export class MessageInputError extends WaseelError {
   readonly issues: string[];

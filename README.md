@@ -5,7 +5,7 @@
 
 [العربية](README.ar.md)
 
-waseel is a TypeScript library for the official **WhatsApp Cloud API** (Meta Graph API). It sends messages, verifies and parses webhooks, normalizes phone numbers, and matches Arabic keywords for simple bots. It has zero runtime dependencies and uses only `fetch` and `node:crypto`.
+waseel is a TypeScript library for the official **WhatsApp Cloud API** (Meta Graph API). It sends messages, verifies and parses webhooks, normalizes phone numbers, and matches Arabic keywords for simple bots. It has zero runtime dependencies and uses only `fetch` and modules that come with Node.js.
 
 > **Unofficial.** waseel is not made, endorsed or supported by Meta or WhatsApp. It uses only the official Cloud API, never WhatsApp Web or any reverse-engineered protocol. It was written from Meta's public documentation and has **not yet been tested against a live WhatsApp Business account** (see [Limits](#limits)). Try it with the test number Meta gives you first.
 
@@ -44,6 +44,12 @@ You need a Meta developer app created with the WhatsApp use case. Meta's guide i
 The dashboard changes over time, so follow Meta's current pages if a label differs. Keep all four values on your server, outside the repository.
 
 ## Quick start
+
+The examples are in TypeScript. In a `.js` file, leave out the types and the `!` after `process.env`. A whole bot in JavaScript is in [`examples/bot.js`](examples/bot.js).
+
+Put your four values in a `.env` file as `WHATSAPP_TOKEN`, `WHATSAPP_PHONE_NUMBER_ID`, `WHATSAPP_APP_SECRET` and `WHATSAPP_VERIFY_TOKEN`, and start your app with `node --env-file=.env app.js` (Node.js 20.6 or later).
+
+Before you send the first text, write any message from your own phone to the business number. Meta delivers a text only within 24 hours of the last message of the user: see [the 24-hour window](#the-24-hour-window-and-templates). With Meta's test number, also add your phone as a recipient in the API Setup panel.
 
 Send a text:
 
@@ -298,8 +304,8 @@ for await (const { name, language, status } of client.listTemplates({ messagingA
 
 | Error | When |
 | --- | --- |
-| `MessageInputError` | A message breaks a documented limit, or a phone number or a date is invalid. `issues` lists every problem. Nothing was sent. |
-| `ConfigurationError` | An option is missing or malformed: an empty token, secret or verify token, a bad `defaultCountryCode`, or keyword rules that cannot work. |
+| `MessageInputError` | What you gave a method is invalid: a message that breaks a documented limit, a phone number, an id, a date, `maxBytes` or `pageSize`. `issues` lists every problem. Nothing was sent. |
+| `ConfigurationError` | A setting is missing or malformed: an option of the client, `timeoutMs`, a secret or verify token, `defaultCountryCode`, or keyword rules that cannot work. Also when a media file is on a host that you do not allow. |
 | `WhatsAppApiError` | The Graph API answered with an error, or no complete answer arrived. `status` is the HTTP status, or `0` after a network error or a timeout. Build your handling on `code` and `details`, as Meta advises. `fbtraceId` is what Meta's support asks for, and `body` holds the answer. |
 | `WebhookVerificationError` | The signature or verify token is missing or wrong, or the payload is not a WhatsApp webhook. |
 

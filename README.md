@@ -38,7 +38,7 @@ You need a Meta developer app created with the WhatsApp use case. Meta's guide i
 
 | Value | Where it comes from |
 | --- | --- |
-| Access token | In the app dashboard, the API Setup panel has a button to generate a temporary token, which expires quickly. For production, create a [system user](https://developers.facebook.com/documentation/business-messaging/whatsapp/access-tokens) in Business Settings, assign it your app, your WhatsApp account and your Messaging account, and generate a token with the `whatsapp_business_messaging` permission (the guide also lists `whatsapp_business_management` and `business_management`). |
+| Access token | In the app dashboard, the API Setup panel has a button to generate a temporary token, which expires quickly. For production, create a [system user](https://developers.facebook.com/documentation/business-messaging/whatsapp/access-tokens) in Business Settings, assign it your app, your WhatsApp account and your Messaging account, and generate a token with the `whatsapp_business_messaging` permission (the guide also lists `whatsapp_business_management` and `business_management`). You choose there when it expires, so note the date. |
 | Phone number id | Shown in the API Setup panel when you pick the sending number. It is not the phone number itself. Incoming webhooks also carry it as `metadata.phone_number_id`. Meta's test number is ready to use. A number of your own must first be [registered](https://developers.facebook.com/documentation/business-messaging/whatsapp/business-phone-numbers/registration) with one request to the API, which neither the dashboard nor waseel makes. Until then Meta refuses every send with the code `133010`. |
 | App secret | In the app dashboard under App settings, Basic. It signs every webhook in the `X-Hub-Signature-256` header. See [Webhooks getting started](https://developers.facebook.com/docs/graph-api/webhooks/getting-started). |
 | Verify token | A string you choose yourself. You enter the same string in the app's webhook configuration later, when your server runs, and Meta sends it back in the verification request so you can check it. |
@@ -159,7 +159,7 @@ Keep the `try`, the size limit and the single buffer in your own server: an erro
 
 `message.from` is the sender's phone number, which `sendText` accepts as it is. It can be missing for a user who has a WhatsApp username. Send to `message.userId` then, as the example does. To recognize a person, use `message.userId` too, as Meta advises: it is there with or without a phone number. It changes when they change their number, and a message of type `system` then gives you `newUserId` and, when Meta knows it, `previousUserId`, so update what you stored. Their new number is in `newWaId`. When it is missing, delete the number you stored and write to `newUserId`: the old number can belong to someone else later. A message with a `groupId` was written in a group, and `from` is the person who wrote it, so replying to `from` would answer them privately.
 
-A client sends from one phone number. If your app has several, their webhooks all come to this URL by default. `message.phoneNumberId` tells you which number the user wrote to, so answer with the client of that number.
+A client sends from one phone number. If your app has several, their webhooks all come to this URL by default, once the app is [subscribed](#webhooks) to the Messaging account of each. `message.phoneNumberId` tells you which number the user wrote to, so answer with the client of that number.
 
 ## Sending messages
 
@@ -169,7 +169,7 @@ const to = '+966501234567';
 await client.sendText(to, 'Your order has shipped', { previewUrl: false });
 await client.sendButtons(to, {
   body: 'Confirm your appointment?',
-  buttons: [{ id: 'yes', title: 'Yes' }, { id: 'no', title: 'No' }]
+  buttons: [{ id: 'yes:1042', title: 'Yes' }, { id: 'no:1042', title: 'No' }]
 });
 await client.sendList(to, {
   body: 'Choose a branch',
@@ -201,6 +201,7 @@ await client.markAsRead(incomingMessageId, { typingIndicator: true });
   - `sendContactRequest`, which asks a user with a username for their phone number. The answer is an incoming message of type `contacts`, with a card whose `origin` is `contact_request`;
   - `sendContacts`: only `formattedName` is required. A phone with its `waId` gets a button to write to that contact, and one without it a button to invite them to WhatsApp;
   - `sendReaction`, and `markAsRead`, which returns nothing. Meta then marks the earlier messages of the chat as read too, except in a group.
+- A user can tap a button or a list row of an old message too. So put your order number in its `id`, as in the example (up to 256 characters for a button, 200 for a row), or compare the `replyTo` of the answer with the `messageId` of the message you sent. `callbackData` does not come back with the answer, only with statuses.
 - Every send returns `{ messageId, waId, raw }`, and for some templates `messageStatus`, which says whether Meta holds the message back to judge a new template or a large campaign first. Match `messageId` with the `id` in `events.statuses` to follow the delivery.
 - Pass `replyTo` with a message id to send a message as a reply: in the third argument of `sendText` and `sendTemplate`, and in the input object of the others. WhatsApp does not show the quoted message above a template, and a reaction cannot be a reply.
 - Pass `callbackData` in the same place to attach a text of yours, such as an order number. Every status of the message brings it back as `callbackData`. It can have up to 512 characters. A status can arrive before the send has given you the `messageId`, so if you store statuses, save a key of your own first and send it as `callbackData`.
@@ -209,7 +210,7 @@ await client.markAsRead(incomingMessageId, { typingIndicator: true });
   - a number goes through `normalizePhone()` with no default country, so pass full international numbers. It is sent with a plus sign, because Meta puts the country code of your business number in front of a number without one;
   - a user id, such as `US.13491208655302741918`, is the `userId` of an incoming message, or the `recipientUserId` of a status. The result then has `userId` in place of `waId`. It works only from the numbers of the business that received it, and not for authentication templates, which Meta refuses with code `131062`.
 - The limits documented by Meta are checked before anything is sent: text 4096 characters, button title 20, at most 10 list rows, caption 1024 and the rest. A `MessageInputError` lists every problem at once. The full table is exported as `MESSAGE_LIMITS`. Two things are sent as given, because waseel cannot judge them:
-  - the `components` of a template. They hold the values of its variables: above, `1042` takes the place of `{{1}}` in the body. Their limits depend on the approved text. They are typed for every kind of template Meta documents, such as coupons, carousels and one-time passwords. When the address of a link button ends in a variable, percent-encode its value yourself (`encodeURIComponent`), but not a one-time password;
+  - the `components` of a template. They hold the values of its variables: above, `1042` takes the place of `{{1}}` in the body. A variable with a name, such as `{{first_name}}`, needs it too: `{ type: 'text', parameter_name: 'first_name', text: 'Sara' }`. Their limits depend on the approved text. They are typed for every kind of template Meta documents, such as coupons, carousels and one-time passwords. When the address of a link button ends in a variable, percent-encode its value yourself (`encodeURIComponent`), but not a one-time password;
   - the format of a media file: see Meta's [supported media types](https://developers.facebook.com/documentation/business-messaging/whatsapp/business-phone-numbers/media#supported-media-types).
 - The default Graph API version is `DEFAULT_GRAPH_API_VERSION`. Set `apiVersion` to pin another one. A request is given up after 30 seconds, or the `timeoutMs` you set, and `fetch` takes your own implementation, for a proxy for example.
 - Meta refuses messages that come too fast: with code `130429` above the throughput of your number (80 messages a second by default, incoming ones included), and with `131056` above one message every 6 seconds to the same user, after a burst of up to 45. Set the client option `maxRetries` (0 to 5, off by default) to send a refused message again after 1 to 2 seconds, then 4 to 8, then 16 to 32 and so on, as [Meta advises](https://developers.facebook.com/documentation/business-messaging/whatsapp/about-the-platform#rate-limits). To know before you turn it on:
@@ -254,7 +255,7 @@ if (message.type === 'image') {
 
 Your webhook URL must be public and use HTTPS with a valid certificate, not a self-signed one (see Meta's [Create a webhook endpoint](https://developers.facebook.com/documentation/business-messaging/whatsapp/webhooks/create-webhook-endpoint)). Meta calls it in two ways:
 - with GET, to verify it, each time you save the callback URL or the verify token;
-- with POST, for every event of the webhook fields you subscribe to. Subscribe to `messages`: it brings the incoming messages and the statuses of those you send. Without it, the verification succeeds and then nothing arrives.
+- with POST, for every event of the webhook fields you subscribe to. Subscribe to `messages`: it brings the incoming messages and the statuses of those you send. Without it, the verification succeeds and then nothing arrives. Nothing arrives either from a number whose Messaging account your app is not subscribed to. On the Graph API, `GET /<Messaging account id>/subscribed_apps` lists the apps, and `POST` to the same address [adds yours](https://developers.facebook.com/documentation/business-messaging/whatsapp/solution-providers/manage-webhooks).
 
 These functions do the work:
 
@@ -323,14 +324,16 @@ for await (const { name, language, status } of client.listTemplates({ messagingA
 | --- | --- |
 | `MessageInputError` | What you gave a method is invalid: a message that breaks a documented limit, a phone number, an id, a date, or the number in `maxBytes` or `pageSize`. `issues` lists every problem. Nothing was sent. |
 | `ConfigurationError` | A setting is missing or malformed: an option of the client, `timeoutMs`, a secret or verify token, `defaultCountryCode`, or keyword rules that cannot work. Also when a media file is on a host that you do not allow. |
-| `WhatsAppApiError` | The Graph API answered with an error, or no complete answer arrived, or a file is larger than `maxBytes`. `status` is the HTTP status, or `0` after a network error or a timeout. Build your handling on `code` and `details`, as Meta advises. `fbtraceId` is what Meta's support asks for, and `body` holds the answer. |
+| `WhatsAppApiError` | The Graph API answered with an error, or no complete answer arrived, or a file is larger than `maxBytes`. `status` is the HTTP status, or `0` after a network error or a timeout. Build your handling on `code` and `details`, as Meta advises in its [list of codes](https://developers.facebook.com/documentation/business-messaging/whatsapp/support/error-codes). `fbtraceId` is what Meta's support asks for, and `body` holds the answer. |
 | `WebhookVerificationError` | The signature or verify token is missing or wrong, or the payload is not a WhatsApp webhook. |
 
 All extend `WaseelError`. waseel never returns a fake result: when something is missing it throws.
 
+The code `190` means that the access token has expired or is not valid. Every request fails then, until you create a new client with a new token.
+
 When the error of a send has no `code`, the message may have been sent all the same: the connection broke or the time ran out (`status` 0), a server on the way failed (such as 502), or the answer had no message id (200). If you send it again, the customer can get it twice. If you gave the message a `callbackData`, a status that brings it back later shows that Meta accepted it. If that status is `failed`, and no `delivered` or `read` comes, the message did not arrive.
 
-A send that succeeds means that Meta accepted the message, not that it was delivered. It can still fail later: Meta then sends a webhook with the status `failed`, whose `id` is the `messageId` of the send and whose `errors` say why. Watch `events.statuses` for it.
+A send that succeeds means that Meta accepted the message, not that it was delivered. It can still fail later: Meta then sends a webhook with the status `failed`, whose `id` is the `messageId` of the send and whose `errors` say why, with the same codes. Watch `events.statuses` for it. Not every failed message should be sent again: with `131050` the customer has stopped your marketing messages, and with `131049` Meta asks you to wait at least 24 hours.
 
 For a message that Meta could not deliver in time, [no status may come at all](https://developers.facebook.com/documentation/business-messaging/whatsapp/messages/send-messages#message-time-to-live-ttl): after 30 days by default, or 10 minutes for an authentication template, Meta drops it. If neither `delivered` nor `read` has come by then, take it as lost. A reaction is different: Meta [reports only `sent`](https://developers.facebook.com/documentation/business-messaging/whatsapp/messages/reaction-messages) for it, never `delivered` or `read`.
 

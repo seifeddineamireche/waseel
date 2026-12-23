@@ -86,7 +86,10 @@ export const MESSAGE_LIMITS = {
 } as const;
 
 export interface WhatsAppClientOptions extends FetchOptions {
-  /** Access token of a system user or a temporary token from the Meta App dashboard. Never logged by this library. */
+  /**
+   * Access token of a system user or a temporary token from the Meta App dashboard. Never logged by this library.
+   * When it has expired, every request fails with `code` 190 until you create a new client with a new token.
+   */
   accessToken: string;
   /** Id of the sending WhatsApp Business phone number (not the phone number itself). */
   phoneNumberId: string;

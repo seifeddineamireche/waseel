@@ -59,6 +59,7 @@ export const MESSAGE_LIMITS = {
   listHeaderText: 60,
   listButtonText: 20,
   listSectionsMax: 10,
+  /** In all the sections together. */
   listRowsMax: 10,
   listSectionTitle: 24,
   listRowTitle: 24,
@@ -196,21 +197,19 @@ export type TemplateParameter =
   | { type: 'payload'; payload: string }
   | { type: 'coupon_code'; coupon_code: string }
   | { type: 'limited_time_offer'; limited_time_offer: { expiration_time_ms: number } }
-  /** For a `voice_call` button: how long the button works. */
-  | { type: 'ttl_minutes'; ttl_minutes: number }
+  | { type: 'ttl_minutes'; /** For a `voice_call` button: how long the button works. */ ttl_minutes: number }
   | { type: 'product'; product: { product_retailer_id: string; catalog_id: string } }
   | { type: 'group_id'; group_id: string }
   | { type: 'order_status'; order_status: Record<string, unknown> }
   | { type: 'tap_target_configuration'; tap_target_configuration: { url: string; title: string }[] }
-  /** For the buttons that take an object, such as `flow` or `booking_status`. Meta's page of the button shows its fields. */
-  | { type: 'action'; action: Record<string, unknown> };
+  | {
+      type: 'action';
+      /** For the buttons that take an object, such as `flow` or `booking_status`. Meta's page of the button shows its fields. */
+      action: Record<string, unknown>;
+    };
 
 /** A part of the template that has variables. Leave out a header or a body without variables. */
 export type TemplateComponent =
-  | {
-      type: 'header' | 'body' | 'limited_time_offer' | 'order_status' | 'tap_target_configuration';
-      parameters: TemplateParameter[];
-    }
   | {
       type: 'button';
       /** A one-time password goes in a `url` button, as Meta's authentication templates show. */
@@ -228,7 +227,12 @@ export type TemplateComponent =
       index: string | number;
       parameters: TemplateParameter[];
     }
-  | { type: 'button'; sub_type: 'voice_call'; index?: string | number | undefined; parameters: TemplateParameter[] };
+  | { type: 'button'; sub_type: 'voice_call'; index?: string | number | undefined; parameters: TemplateParameter[] }
+  // Last, because TypeScript explains a mistake with the last member that has the same fields.
+  | {
+      type: 'header' | 'body' | 'limited_time_offer' | 'order_status' | 'tap_target_configuration';
+      parameters: TemplateParameter[];
+    };
 
 /**
  * The cards of a carousel template, next to its `body` component.
@@ -245,6 +249,7 @@ export interface TemplateMessage {
   name: string;
   /** Language code such as `ar` or `en_US`, or `{ code, policy }`. */
   language: string | { code: string; policy?: 'deterministic' | undefined };
+  /** The values of the variables. When you keep them in a variable, give it the type `TemplateComponent[]`. */
   components?: (TemplateComponent | TemplateCarousel)[] | undefined;
 }
 
@@ -488,8 +493,8 @@ export class WhatsAppClient {
   }
 
   /**
-   * Sends a text message. Free-form messages can only be sent inside the customer service window;
-   * otherwise send a template.
+   * Sends a text message. `to` is a phone number with its country code, or a user id: see WhatsAppClient.
+   * Free-form messages can only be sent inside the customer service window; otherwise send a template.
    * https://developers.facebook.com/documentation/business-messaging/whatsapp/messages/text-messages
    * Replies: https://developers.facebook.com/documentation/business-messaging/whatsapp/messages/contextual-replies
    */

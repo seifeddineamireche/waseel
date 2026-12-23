@@ -4,6 +4,7 @@ import { createRequire } from 'node:module';
 import * as api from '../src/index.js';
 // The compiler checks that these are exported: they come from modules whose other names are internal.
 import type {
+  Bytes,
   DownloadMediaOptions,
   DownloadedMedia,
   FetchOptions,

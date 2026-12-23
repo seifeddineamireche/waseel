@@ -23,9 +23,8 @@ export interface OutgoingContact {
   /** Job title. */
   title?: string | undefined;
   phones?: OutgoingContactPhone[] | undefined;
-  /** `type` is a label such as `Work`, here and below. */
-  emails?: { email: string; type?: string | undefined }[] | undefined;
-  urls?: { url: string; type?: string | undefined }[] | undefined;
+  emails?: { email: string; /** A label such as `Work`. */ type?: string | undefined }[] | undefined;
+  urls?: { url: string; /** A label such as `Work`. */ type?: string | undefined }[] | undefined;
   addresses?: OutgoingContactAddress[] | undefined;
 }
 
@@ -37,6 +36,7 @@ export interface OutgoingContactPhone {
    * to the contact, and without it a button to invite them to WhatsApp.
    */
   waId?: string | undefined;
+  /** A label such as `Work`. */
   type?: string | undefined;
 }
 
@@ -50,6 +50,7 @@ export interface OutgoingContactAddress {
   country?: string | undefined;
   /** Two-letter ISO code. */
   countryCode?: string | undefined;
+  /** A label such as `Work`. */
   type?: string | undefined;
 }
 

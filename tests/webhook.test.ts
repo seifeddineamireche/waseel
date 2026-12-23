@@ -116,6 +116,21 @@ test('verifySubscription reads a URLSearchParams as well as a plain object', () 
   assert.throws(() => verifySubscription(query, 'other'), WebhookVerificationError);
 });
 
+test('verifySubscription takes a query that a framework types with an interface', () => {
+  interface Query {
+    'hub.mode': string;
+    'hub.verify_token': string;
+    'hub.challenge': string;
+  }
+  const request: { url: URL; query: Query } = {
+    url: new URL('https://example.com/webhook'),
+    query: { 'hub.mode': 'subscribe', 'hub.verify_token': 'my-token', 'hub.challenge': '42' }
+  };
+  assert.equal(verifySubscription(request.query, 'my-token'), '42');
+  // @ts-expect-error the address in place of its searchParams is still a mistake that the compiler finds
+  assert.throws(() => verifySubscription(request.url, 'my-token'), WebhookVerificationError);
+});
+
 test('verifySubscription rejects nested values and a missing query, as query parsers can give them', () => {
   const good = { 'hub.mode': 'subscribe', 'hub.verify_token': 'my-token', 'hub.challenge': '1' };
   for (const name of ['hub.mode', 'hub.verify_token', 'hub.challenge']) {

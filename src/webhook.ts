@@ -36,7 +36,9 @@ export interface WebhookErrorDetail {
 
 /** A system, app or account level error from `value.errors[]`. */
 export interface WebhookErrorEvent extends WebhookErrorDetail {
+  /** `metadata.phone_number_id` of your number ('' if absent). */
   phoneNumberId: string;
+  /** `metadata.display_phone_number` ('' if absent). */
   displayPhoneNumber: string;
   raw: unknown;
 }
@@ -135,6 +137,7 @@ export interface IncomingTextMessage extends IncomingMessageBase {
 export interface IncomingMediaFields {
   /** Media id. Meta deletes ids of incoming media after 7 days. */
   mediaId: string;
+  /** It can have parameters: a voice message is `audio/ogg; codecs=opus`. */
   mimeType: string | undefined;
   sha256: string | undefined;
   /** Image, video and document only. */
@@ -328,7 +331,7 @@ export interface MessageStatusEvent {
    * received. Statuses can arrive out of order: keep the one furthest along, and never replace
    * `failed` with a late `sent`. `read` can arrive without a `delivered` before it.
    */
-  status: string;
+  status: 'sent' | 'delivered' | 'read' | 'played' | 'failed' | (string & {});
   /** One-second resolution, so it cannot order two statuses on its own. */
   timestamp: Date;
   /** Present on `failed`. */
@@ -351,7 +354,9 @@ export interface MessageStatusEvent {
     | undefined;
   /** `biz_opaque_callback_data`, when it was set on the send request. */
   callbackData: string | undefined;
+  /** `metadata.phone_number_id` of the number that sent the message ('' if absent). */
   phoneNumberId: string;
+  /** `metadata.display_phone_number` ('' if absent). */
   displayPhoneNumber: string;
   raw: unknown;
 }
@@ -835,7 +840,11 @@ function queryValue(query: Record<string, unknown> | ValueReader, name: string):
  * Throws ConfigurationError for a blank verifyToken (fail closed) and WebhookVerificationError
  * for a wrong mode, wrong token or missing challenge.
  */
-export function verifySubscription(query: Record<string, unknown> | ValueReader, verifyToken: string): string {
+export function verifySubscription(
+  // The last form is for a query that a framework types with an interface or a class.
+  query: Record<string, unknown> | ValueReader | { 'hub.mode'?: unknown; 'hub.verify_token'?: unknown; 'hub.challenge'?: unknown },
+  verifyToken: string
+): string {
   if (typeof verifyToken !== 'string' || verifyToken.trim() === '') {
     throw new ConfigurationError('verifyToken must not be blank');
   }

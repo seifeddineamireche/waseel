@@ -65,8 +65,9 @@ export interface DownloadMediaOptions extends MediaTransferOptions {
 }
 
 export interface DownloadedMedia {
+  /** The content of the file, a Uint8Array. */
   data: Bytes;
-  /** The `Content-Type` of the answer. */
+  /** The `Content-Type` of the answer. It can have parameters: a voice message is `audio/ogg; codecs=opus`. */
   mimeType: string | undefined;
 }
 

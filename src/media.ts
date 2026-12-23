@@ -93,7 +93,7 @@ export async function uploadBody(input: UploadMediaInput): Promise<EncodedBody> 
   else if (types.isUint8Array(data) || types.isAnyArrayBuffer(data)) size = data.byteLength;
   if (size === undefined) issues.push('data must be a Uint8Array (such as a Buffer), an ArrayBuffer or a Blob');
   if (size === 0) issues.push('data is empty');
-  if (typeof mimeType !== 'string' || !/^[a-z]+\/[\w.+-]+(?:\s*;[\x20-\x7E]*)?$/i.test(mimeType)) {
+  if (typeof mimeType !== 'string' || !/^[a-z]+\/[\w.+-]+(?:[ \t]*;[\x20-\x7E]*)?$/i.test(mimeType)) {
     issues.push('mimeType must be a MIME type such as image/jpeg');
   } else {
     const max = MAX_UPLOAD_MB.get(mimeType.toLowerCase().split('/')[0] as string) ?? MAX_DOCUMENT_MB;
@@ -130,9 +130,9 @@ export function checkMediaId(issues: string[], mediaId: unknown): void {
   if (!isMediaId(mediaId)) issues.push('mediaId must be the id of the media: letters, digits, - and _ only');
 }
 
-/** The origins that may receive the access token in a download. */
-export function mediaOrigins(baseUrl: string, mediaHosts: unknown): Set<string> {
-  const origins = new Set([`https://${META_MEDIA_HOST}`, new URL(baseUrl).origin]);
+/** The origins that may receive the access token in a download. The client adds the one of its `baseUrl`. */
+export function mediaOrigins(mediaHosts: unknown): Set<string> {
+  const origins = new Set([`https://${META_MEDIA_HOST}`]);
   if (mediaHosts === undefined) return origins;
   if (!Array.isArray(mediaHosts)) throw new ConfigurationError('mediaHosts must be a list of host names');
   for (const host of mediaHosts) {
@@ -154,7 +154,7 @@ export function checkMediaUrl(url: string, origins: Set<string>): string {
   const { origin, href } = new URL(url);
   if (!origins.has(origin)) {
     throw new ConfigurationError(
-      `the media is on ${origin}, which does not get the access token: add its host to mediaHosts if you trust it`
+      `the media is on ${origin}, which is not a media host: add its host to mediaHosts if you trust it with the access token`
     );
   }
   return href;

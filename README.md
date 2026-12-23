@@ -232,7 +232,7 @@ if (message.type === 'image') {
 - If you turned on Meta's [No Storage](https://developers.facebook.com/documentation/business-messaging/whatsapp/no-storage) setting, Meta keeps uploads and incoming files for 1 hour only.
 - The file is held in memory. One larger than `maxBytes` is refused while it arrives. The default is 100 MB, the largest file that Meta passes on. When a user sends a larger one you get the error code `131052` instead, in the `errors` of an `unsupported` message, so that you can tell them.
 - The type, the content and the `filename` of an incoming file are chosen by its sender. Never use `filename` as a path on your server.
-- The access token goes with every download, so waseel only contacts `lookaside.fbsbx.com`, the media host in Meta's documentation, and the host of your `baseUrl`. For a file anywhere else it throws a `ConfigurationError` that names the host. If you trust that host, list it in the client option `mediaHosts`.
+- The access token goes with every download, so waseel only contacts `lookaside.fbsbx.com`, the media host in Meta's documentation, and the host of a `baseUrl` that you set. For a file anywhere else, even on the Graph API itself, it throws a `ConfigurationError` that names the host. If you trust that host, list it in the client option `mediaHosts`.
 - An upload over Meta's size for its type is refused before it starts: 5 MB for an image, 16 MB for audio and video, 100 MB for anything else.
 - `getMedia(id)` returns the address, type and size of a file, and `deleteMedia(id)` deletes it. A large file on a slow connection can need more than the usual 30 seconds: pass `{ timeoutMs }` after the file or the message.
 

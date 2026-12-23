@@ -101,8 +101,8 @@ export interface WhatsAppClientOptions extends FetchOptions {
   messagingAccountId?: string | undefined;
   /**
    * More hosts that may get the access token when downloadMedia fetches a file, such as
-   * `media.example.com`. The host that Meta's pages show, lookaside.fbsbx.com, and the one of `baseUrl`
-   * need no entry. A file anywhere else is refused.
+   * `media.example.com`. The host that Meta's pages show, lookaside.fbsbx.com, and the one of a `baseUrl`
+   * that you set need no entry. A file anywhere else is refused, even on the Graph API itself.
    */
   mediaHosts?: readonly string[] | undefined;
   /**
@@ -477,7 +477,11 @@ export class WhatsAppClient {
     this.apiVersion = apiVersion;
     this.baseUrl = baseUrl;
     this.#messagingAccountId = messagingAccountId?.trim();
-    this.#mediaOrigins = mediaOrigins(baseUrl, options.mediaHosts);
+    this.#mediaOrigins = mediaOrigins(options.mediaHosts);
+    // A gateway or a test server may serve the files too. The Graph API itself does not, and an address there,
+    // in place of the one of a file, could read anything that the token can.
+    const { origin } = new URL(baseUrl);
+    if (origin !== DEFAULT_GRAPH_BASE_URL) this.#mediaOrigins.add(origin);
     this.#maxRetries = maxRetries;
     this.#http = resolveFetchOptions(options);
   }

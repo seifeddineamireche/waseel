@@ -183,7 +183,9 @@ test('uploadMedia: every problem of the input is named at once', async () => {
     [{ data: './photo.jpg', mimeType: 'jpg', filename: ' ' }, [wrongData, wrongType, 'filename is required']],
     [{ data: new Uint8Array(), mimeType: 'image/jpeg\r\nX: y', filename: 'a' }, ['data is empty', wrongType]],
     [{ data: Buffer.from('x'), mimeType: 'image/', filename: 7 }, [wrongType, 'filename is required']],
-    [{ data: Buffer.from('x'), mimeType: 'type: image/jpeg', filename: 'a' }, [wrongType]]
+    [{ data: Buffer.from('x'), mimeType: 'type: image/jpeg', filename: 'a' }, [wrongType]],
+    // A line break would end the header of the part, and put the rest in front of the file.
+    [{ data: Buffer.from('x'), mimeType: 'image/jpeg\r\n\r\n;x', filename: 'a' }, [wrongType]]
   ];
   const { client, calls } = setup([]);
   for (const [input, issues] of cases) {
@@ -332,6 +334,9 @@ test('downloadMedia: the access token goes to no other host', async () => {
     'https://lookaside.fbsbx.com:8443/file',
     'https://evil.example/lookaside.fbsbx.com',
     'http://graph.facebook.com/file',
+    // The API itself, where the answer would be anything that the token can read.
+    'https://graph.facebook.com/v27.0/me/accounts?fields=access_token',
+    'https://GRAPH.facebook.com:443/me',
     'file:///etc/passwd',
     '//lookaside.fbsbx.com/file',
     'not a url',
@@ -339,16 +344,16 @@ test('downloadMedia: the access token goes to no other host', async () => {
   ];
   for (const url of refused) {
     const direct = setup([]);
-    await assert.rejects(direct.client.downloadMedia({ mediaId: MEDIA_ID, url }), /does not get the access token|not a valid URL/, url);
+    await assert.rejects(direct.client.downloadMedia({ mediaId: MEDIA_ID, url }), /is not a media host|not a valid URL/, url);
     if (url === '') continue;
     const looked = setup([() => json({ url })]);
-    await assert.rejects(looked.client.downloadMedia(MEDIA_ID), /does not get the access token|not a valid URL/, url);
+    await assert.rejects(looked.client.downloadMedia(MEDIA_ID), /is not a media host|not a valid URL/, url);
   }
   await assert.rejects(setup([]).client.downloadMedia({ mediaId: MEDIA_ID, url: 'https://evil.example/file?hash=secret' }), (err: unknown) => {
     assert.ok(err instanceof ConfigurationError);
     assert.equal(
       err.message,
-      'the media is on https://evil.example, which does not get the access token: add its host to mediaHosts if you trust it'
+      'the media is on https://evil.example, which is not a media host: add its host to mediaHosts if you trust it with the access token'
     );
     return true;
   });
@@ -360,7 +365,7 @@ test('downloadMedia: the access token goes to no other host', async () => {
   assert.deepEqual(urls(odd.calls), ['https://lookaside.fbsbx.com/@evil.example/file']);
 });
 
-test('downloadMedia: hosts in mediaHosts, and the one of baseUrl, are allowed', async () => {
+test('downloadMedia: hosts in mediaHosts, and the one of a baseUrl that is not the default, are allowed', async () => {
   const own = setup([() => file('abc'), () => file('abc')], { baseUrl: 'http://127.0.0.1:4000/graph' });
   for (const url of ['http://127.0.0.1:4000/file', FILE]) await own.client.downloadMedia({ mediaId: MEDIA_ID, url });
   const hosts = { mediaHosts: ['Media.example.com', 'cdn.example.com:8443'] };

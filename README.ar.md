@@ -262,7 +262,7 @@ if (message.type === 'image') {
 
 - الدالة **<code dir="ltr">verifySubscription(query, verifyToken)</code>** تفحص `hub.mode` و`hub.verify_token` في زمن ثابت، وترجع `hub.challenge` لتجيب به.
 - الدالة **<code dir="ltr">verifyWebhook({ body, headers }, appSecret)</code>** تفحص `X-Hub-Signature-256`، وهي <code dir="ltr">sha256=</code> يليها HMAC-SHA256 للجسم الخام، ومفتاحه هو المفتاح السري للتطبيق. وتفحصها **قبل** أن تحلّل أي شيء. والتوقيع الخاطئ أو الناقص يرمي `WebhookVerificationError`.
-  - الدالة <code dir="ltr">verifySignature(rawBody, signatureHeader, appSecret)</code> تقوم بهذا الفحص وحده. وهي لا ترمي خطأ إذا كان التوقيع خاطئًا، بل ترجع `true` أو `false`، وعليك أن ترفض الطلب إذا رجعت `false`.
+  - الدالة <code dir="ltr">verifySignature(rawBody, signatureHeader, appSecret)</code> تقوم بهذا الفحص وحده. والترويسة هي <code dir="ltr">req.headers['x-hub-signature-256']</code> في Node وExpress، أو <code dir="ltr">request.headers.get('x-hub-signature-256')</code> من طلب Fetch. وهي لا ترمي خطأ إذا كان التوقيع خاطئًا، بل ترجع `true` أو `false`، وعليك أن ترفض الطلب إذا رجعت `false`.
   - التحليل وحده في <code dir="ltr">parseWebhook()</code>، لمحتوى سبق أن تحققت منه.
 - يجب أن يكون `body` هو النص أو البايتات الخام، وقد يصل حجم الـ webhook إلى 3 ميغابايت. ومعظم أطر العمل تحلل الـ JSON قبل أن يصل إلى كودك، وترفض ما يزيد على 100 كيلوبايت أو 1 ميغابايت، ما لم تغيّر ذلك:
   - مع Express استعمل على هذا المسار <code dir="ltr">express.raw({ type: 'application/json', limit: '4mb' })</code> وليس <code dir="ltr">express.json()</code>، وعرّف المسار قبل أي <code dir="ltr">app.use(express.json())</code>.

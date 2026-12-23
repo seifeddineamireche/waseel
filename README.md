@@ -260,7 +260,7 @@ These functions do the work:
 
 - **`verifySubscription(query, verifyToken)`** checks `hub.mode` and `hub.verify_token` in constant time, and returns `hub.challenge` for you to send back.
 - **`verifyWebhook({ body, headers }, appSecret)`** checks `X-Hub-Signature-256`, which is `sha256=` followed by the HMAC-SHA256 of the raw body, keyed with your app secret. It checks this **before** it parses anything. A bad or missing signature throws `WebhookVerificationError`.
-  - `verifySignature(rawBody, signatureHeader, appSecret)` does the check alone. It does not throw for a wrong signature: it returns `true` or `false`, and you must refuse the request when it is `false`.
+  - `verifySignature(rawBody, signatureHeader, appSecret)` does the check alone. The header is `req.headers['x-hub-signature-256']` in Node and Express, or `request.headers.get('x-hub-signature-256')` of a Fetch request. It does not throw for a wrong signature: it returns `true` or `false`, and you must refuse the request when it is `false`.
   - `parseWebhook()` parses a payload you have already verified.
 - `body` must be the raw text or bytes, and a webhook can be up to 3 MB. Most frameworks parse the JSON before your code runs, and refuse more than 100 KB or 1 MB, unless you say otherwise:
   - Express: use `express.raw({ type: 'application/json', limit: '4mb' })` on this route, not `express.json()`, and define the route before any `app.use(express.json())`.

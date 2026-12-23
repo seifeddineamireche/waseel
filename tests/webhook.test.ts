@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { createHmac } from 'node:crypto';
+import type { IncomingHttpHeaders } from 'node:http';
 import { test } from 'node:test';
 import { ConfigurationError, WebhookVerificationError } from '../src/errors.js';
 import {
@@ -199,6 +200,19 @@ test('verifySignature returns false for a missing or malformed header', () => {
   assert.equal(verifySignature(body, `sha256=${'z'.repeat(64)}`, SECRET), false);
   assert.equal(verifySignature(body, `x sha256=${hex}`, SECRET), false);
   assert.equal(verifySignature(body, ` sha256=${hex}\t`, SECRET), true, 'spaces around the value are not part of it');
+});
+
+test('verifySignature takes the header as Node, Express and a Fetch request give it', () => {
+  const body = '{"a":1}';
+  const node: IncomingHttpHeaders = { 'x-hub-signature-256': sign(body) };
+  assert.equal(verifySignature(body, node['x-hub-signature-256'], SECRET), true);
+  const { headers } = new Request('https://waseel.test', { method: 'POST', body, headers: { 'X-Hub-Signature-256': sign(body) } });
+  assert.equal(verifySignature(body, headers.get('x-hub-signature-256'), SECRET), true);
+  assert.equal(verifySignature(body, headers.get('x-other'), SECRET), false);
+  // The first value of an array, as in getHeader.
+  assert.equal(verifySignature(body, [sign(body), 'sha256=0'], SECRET), true);
+  assert.equal(verifySignature(body, ['sha256=0', sign(body)], SECRET), false);
+  assert.equal(verifySignature(body, [], SECRET), false);
 });
 
 test('verifySignature accepts uppercase hex (decision: the docs do not state the case)', () => {

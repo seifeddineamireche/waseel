@@ -890,7 +890,9 @@ export function verifySubscription(
  * https://developers.facebook.com/docs/graph-api/webhooks/getting-started
  *
  * The header is `sha256=` followed by the HMAC-SHA256 of the raw request body, keyed with the app
- * secret, as hex. Pass the body exactly as received (bytes or string), before any JSON parsing.
+ * secret, as hex. Pass the body exactly as received (bytes or string), before any JSON parsing, and the
+ * header as your server gives it: `req.headers['x-hub-signature-256']` in Node and Express, or
+ * `request.headers.get('x-hub-signature-256')` of a Fetch request.
  * Spaces and line breaks around the secret are ignored, as a secret read from a file often ends in one.
  * The comparison is constant time. Returns false for a missing or malformed header, and for a body
  * that is neither text nor bytes.
@@ -901,12 +903,17 @@ export function verifySubscription(
  *
  * Throws ConfigurationError for a blank appSecret and never returns true in that case.
  */
-export function verifySignature(rawBody: RawBody, signatureHeader: string | undefined, appSecret: string): boolean {
+export function verifySignature(
+  rawBody: RawBody,
+  signatureHeader: string | string[] | null | undefined,
+  appSecret: string
+): boolean {
   if (typeof appSecret !== 'string' || appSecret.trim() === '') {
     throw new ConfigurationError('appSecret must not be blank');
   }
-  if (typeof signatureHeader !== 'string') return false;
-  const match = /^sha256=([0-9a-fA-F]{64})$/.exec(signatureHeader.trim());
+  const header: unknown = Array.isArray(signatureHeader) ? signatureHeader[0] : signatureHeader;
+  if (typeof header !== 'string') return false;
+  const match = /^sha256=([0-9a-fA-F]{64})$/.exec(header.trim());
   if (!match || match[1] === undefined) return false;
   const body = bodyBytes(rawBody);
   if (body === undefined) return false;

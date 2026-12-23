@@ -63,6 +63,11 @@ export interface AdReferral {
   thumbnailUrl: string | undefined;
   /** The ad click id (`ctwa_clid`). Meta leaves it out for ads in WhatsApp Status. */
   ctwaClid: string | undefined;
+  /**
+   * `ref`, which Meta shows for ads with a welcome message sequence, and does not explain:
+   * https://developers.facebook.com/documentation/business-messaging/whatsapp/ctwa/welcome-message-sequences
+   */
+  ref: string | undefined;
   /** The greeting of the ad (`welcome_message.text`). */
   welcomeText: string | undefined;
 }
@@ -473,6 +478,7 @@ function adReferral(r: Rec): AdReferral {
     videoUrl: str(get(r, 'video_url')),
     thumbnailUrl: str(get(r, 'thumbnail_url')),
     ctwaClid: str(get(r, 'ctwa_clid')),
+    ref: str(get(r, 'ref')),
     welcomeText: str(get(sub(r, 'welcome_message') ?? {}, 'text'))
   };
 }

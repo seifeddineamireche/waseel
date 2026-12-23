@@ -930,6 +930,7 @@ test('forwarded messages, an ad referral and a product enquiry are read from any
       media_type: 'image',
       image_url: 'https://scontent.xx.fbcdn.net/v/t45.1...',
       ctwa_clid: 'Aff-n8ZTODiE79d22KtAwQKj9e',
+      ref: 'REF_ID',
       welcome_message: { text: 'Hi there! Let us know how we can help!' }
     }
   });
@@ -944,6 +945,7 @@ test('forwarded messages, an ad referral and a product enquiry are read from any
     videoUrl: undefined,
     thumbnailUrl: undefined,
     ctwaClid: 'Aff-n8ZTODiE79d22KtAwQKj9e',
+    ref: 'REF_ID',
     welcomeText: 'Hi there! Let us know how we can help!'
   });
   const video = read({ referral: { media_type: 'video', video_url: 'https://v.test/1', thumbnail_url: 'https://v.test/2' } });

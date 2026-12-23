@@ -67,7 +67,8 @@ import {
   WebhookVerificationError,
   createKeywordRouter,
   verifySubscription,
-  verifyWebhook
+  verifyWebhook,
+  type IncomingMessage
 } from 'waseel';
 
 const client = new WhatsAppClient({
@@ -77,44 +78,56 @@ const client = new WhatsAppClient({
 
 const route = createKeywordRouter([
   { id: 'hours', keywords: ['ساعات العمل', 'متى تفتحون'] },
-  { id: 'price', keywords: ['السعر', 'الأسعار', 'كم'], match: 'word' }
+  { id: 'price', keywords: ['السعر', 'الأسعار'], attachedLetters: true }, // also "والسعر" and "للسعر"
+  { id: 'how-much', keywords: ['كم', 'بكم'] }
 ]);
 
+const MAX_BODY_BYTES = 4 * 1024 * 1024; // Meta's webhooks can be up to 3 MB
 const seen = new Set<string>(); // use a shared store with an expiry in production
 
-createServer(async (req, res) => {
-  const url = new URL(req.url ?? '/', 'http://localhost');
-  if (url.pathname !== '/webhook') return void res.writeHead(404).end();
+async function handleMessage(message: IncomingMessage): Promise<void> {
+  if (message.type !== 'text' || message.from === undefined) return;
+  const hit = route(message.body);
+  if (hit?.rule.id === 'hours') await client.sendText(message.from, 'نفتح من 9 إلى 5');
+}
 
-  if (req.method === 'GET') {
-    // Meta's verification request, sent when you save the webhook URL.
-    try {
+createServer(async (req, res) => {
+  // Keep everything inside the try: an error that escapes an async handler stops the process.
+  try {
+    const url = new URL(`http://localhost${req.url}`);
+    if (url.pathname !== '/webhook') return void res.writeHead(404).end();
+
+    if (req.method === 'GET') {
+      // Meta's verification request, sent when you save the webhook URL.
       const challenge = verifySubscription(Object.fromEntries(url.searchParams), process.env.WHATSAPP_VERIFY_TOKEN!);
       return void res.writeHead(200, { 'Content-Type': 'text/plain' }).end(challenge);
-    } catch {
-      return void res.writeHead(403).end();
     }
-  }
 
-  const chunks: Buffer[] = [];
-  for await (const chunk of req) chunks.push(chunk as Buffer);
-  try {
+    const chunks: Buffer[] = [];
+    let size = 0;
+    for await (const chunk of req) {
+      size += chunk.length;
+      if (size > MAX_BODY_BYTES) return void res.writeHead(413, { Connection: 'close' }).end();
+      chunks.push(chunk);
+    }
     const events = verifyWebhook({ body: Buffer.concat(chunks), headers: req.headers }, process.env.WHATSAPP_APP_SECRET!);
     res.writeHead(200).end(); // answer quickly, then work
+
     for (const message of events.messages) {
       if (seen.has(message.id)) continue; // a webhook can be delivered more than once
       seen.add(message.id);
-      if (message.type !== 'text' || message.from === undefined) continue;
-      const hit = route(message.body);
-      if (hit?.rule.id === 'hours') await client.sendText(message.from, 'نفتح من 9 إلى 5');
+      // One failed reply must not stop the others.
+      await handleMessage(message).catch((err) => console.error(err instanceof Error ? err.message : err));
     }
   } catch (err) {
-    if (err instanceof WebhookVerificationError) return void res.writeHead(401).end();
-    console.error(err instanceof Error ? err.message : err);
-    if (!res.headersSent) res.writeHead(500).end();
+    const rejected = err instanceof WebhookVerificationError;
+    if (!rejected) console.error(err instanceof Error ? err.message : err);
+    if (!res.headersSent) res.writeHead(rejected ? 401 : 500).end();
   }
 }).listen(3000);
 ```
+
+Keep the `try` and the size limit in your own server: an error that escapes an async handler stops the process, and anyone can call this URL, because the signature can only be checked once the body has been read. After a 200, Meta does not send the webhook again, so hand the work to a queue if you cannot afford to lose a message.
 
 `message.from` is the sender's `wa_id`, which `sendText` accepts as it is. It can be missing for users who chose a WhatsApp username, so check it first.
 

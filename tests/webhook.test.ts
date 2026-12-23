@@ -1120,7 +1120,10 @@ test('every field of a status is read', () => {
 
 test('an unknown status string is kept as received, and callback data is read', () => {
   const events = parseWebhook(status({ status: 'played', biz_opaque_callback_data: 'order-7' }));
-  assert.equal(events.statuses[0]?.status, 'played');
+  const [event] = events.statuses;
+  // The type is a plain string, so that a comparison narrows it. A union of the known values and any other text would not.
+  const known: 'played' | 'read' | undefined = event?.status === 'played' || event?.status === 'read' ? event.status : undefined;
+  assert.equal(known, 'played');
   assert.equal(events.statuses[0]?.callbackData, 'order-7');
 });
 

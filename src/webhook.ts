@@ -336,7 +336,7 @@ export interface MessageStatusEvent {
    * received. Statuses can arrive out of order: keep the one furthest along, and never replace
    * `failed` with a late `sent`. `read` can arrive without a `delivered` before it.
    */
-  status: 'sent' | 'delivered' | 'read' | 'played' | 'failed' | (string & {});
+  status: string;
   /** One-second resolution, so it cannot order two statuses on its own. */
   timestamp: Date;
   /** Present on `failed`. */

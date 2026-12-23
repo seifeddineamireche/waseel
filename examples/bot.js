@@ -8,7 +8,8 @@
  *   node --env-file=.env examples/bot.js     needs Node.js 20.6 or later
  *
  * Meta only calls a public HTTPS address, so put a tunnel or a proxy in front of the bot. Then save that
- * address with /webhook at the end, and your verify token, in the app dashboard, and subscribe to `messages`.
+ * address with /webhook at the end, and your verify token, in the app dashboard, subscribe to `messages`, and
+ * publish the app.
  *
  * In a project of your own, install waseel as the README says, and copy this file.
  */
@@ -58,9 +59,9 @@ const route = createKeywordRouter([
 ]);
 
 /**
- * The open order of each customer, with the last dish they chose and when. This and what comes below is only in
- * memory: use a database in production.
- * @type {Map<string, { id: string, dish: string, at: Date }>}
+ * The open order of each customer, with the last dish they chose, and the time in which a location belongs to it.
+ * This and what comes below is only in memory: use a database in production.
+ * @type {Map<string, { id: string, dish: string, from: Date, until: Date }>}
  */
 const orders = new Map();
 const MAX_ORDER_AGE = 3 * 60 * 60 * 1000; // a location sent later than this has another reason
@@ -81,7 +82,7 @@ async function answer(to, user, message) {
   if (message.type === 'interactive') wish = message.reply.id;
 
   const order = orders.get(user);
-  const isOpen = order !== undefined && message.timestamp.getTime() - order.at.getTime() < MAX_ORDER_AGE;
+  const isOpen = order !== undefined && message.timestamp >= order.from && message.timestamp < order.until;
   if (message.type === 'location' && isOpen) {
     orders.delete(user);
     console.log('new order:', order.id, order.dish, message.latitude, message.longitude); // tell your kitchen here
@@ -93,7 +94,9 @@ async function answer(to, user, message) {
   }
   const dish = DISHES.find(({ id }) => id === wish);
   if (dish !== undefined) {
-    orders.set(user, { id: randomUUID(), dish: dish.title, at: message.timestamp });
+    // Until 3 hours from now, and not from the choice: after an outage Meta delivers what came in hours ago.
+    const until = new Date(Date.now() + MAX_ORDER_AGE);
+    orders.set(user, { id: randomUUID(), dish: dish.title, from: message.timestamp, until });
     await client.sendLocationRequest(to, { body: `طلبك الآن: ${dish.title}، ${dish.description}. أين نوصله؟` });
     return;
   }

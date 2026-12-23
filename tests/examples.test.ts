@@ -113,13 +113,17 @@ test('the example bot: answers a customer without a visible number, and one refu
   assert.match(bot.logged, new RegExp(`new order: ${order} شوربة فريك[^]*not delivered: ${order} .*HTTP 500`));
 });
 
-test('the example bot: a location long after the choice of a dish is not taken as an order', async () => {
+test('the example bot: takes the location that answers its question, and no older or much later one', async () => {
   const from = { from: '213550000007' };
-  const hoursAgo = (hours: number): object => ({ timestamp: String(Math.floor(Date.now() / 1000) - hours * 60 * 60) });
-  await say({ ...tap('list_reply', 'mhajeb'), ...hoursAgo(4) }, from);
-  assert.equal(((await say(location, from)).interactive as Interactive).type, 'button');
-  await say({ ...tap('list_reply', 'mhajeb'), ...hoursAgo(2) }, from);
-  assert.match(((await say(location, from)).text as { body: string }).body, /استلمنا طلبك: محاجب/);
+  const hoursFromNow = (hours: number): object => ({ timestamp: String(Math.floor(Date.now() / 1000) + hours * 60 * 60) });
+  const isOrder = (sent: Record<string, unknown>): boolean => /استلمنا طلبك: محاجب/.test((sent.text as { body: string } | undefined)?.body ?? '');
+  // After an outage Meta delivers what came in hours ago. The bot asks for the location only now.
+  await say({ ...tap('list_reply', 'mhajeb'), ...hoursFromNow(-4) }, from);
+  assert.ok(isOrder(await say(location, from)));
+  await say(tap('list_reply', 'mhajeb'), from);
+  assert.ok(!isOrder(await say({ ...location, ...hoursFromNow(-1) }, from)), 'sent before the dish was chosen');
+  assert.ok(!isOrder(await say({ ...location, ...hoursFromNow(4) }, from)));
+  assert.ok(isOrder(await say({ ...location, ...hoursFromNow(2) }, from)));
 });
 
 test('the example bot: serves one customer in order, and nobody waits for the answer to another', async () => {

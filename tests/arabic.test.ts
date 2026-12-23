@@ -53,6 +53,10 @@ test('normalizeArabic: a letter repeated for emphasis counts once', () => {
   assert.equal(normalizeArabic('ممتاز تتبع اللهم'), 'ممتاز تتبع اللهم');
   assert.equal(normalizeArabic('ممتاااز'), 'ممتاز');
   assert.equal(matchKeywords('أريد موعد مع الأخصائيين', [{ id: 'doctors', keywords: ['الأخصائيين'] }])?.rule.id, 'doctors');
+  // A ئ or ؤ beside ي or و is no emphasis: "شيئين" is two things, and "شين" is ugly.
+  const other: KeywordRule[] = [{ id: 'other', keywords: ['شين', 'سين', 'بيه', 'بين', 'مهين', 'يون'] }];
+  for (const text of ['أبغى شيئين', 'منتجات سيئين', 'مواد بيئية', 'خبراء بيئيين', 'مهيئين', 'يؤوون']) assert.equal(matchKeywords(text, other), undefined, text);
+  assert.equal(normalizeArabic('مسؤوول شيئيين'), normalizeArabic('مسؤول شيئين'), 'with emphasis or a typing error');
   // Not digits, and not Latin letters: XXL and XXXL are two sizes.
   assert.equal(normalizeArabic('٥٠٠٠ XXXL www'), '5000 xxxl www');
 });

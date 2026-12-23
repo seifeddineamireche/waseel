@@ -177,7 +177,7 @@ export type TemplateMediaRef = { id: string; link?: undefined } | { link: string
  * - `text`, `image`, `currency` and `date_time`: template-media. `parameter_name` is for templates
  *   with named variables.
  * - `payload`: marketing-templates/media-card-carousel-templates
- * - `coupon_code`: marketing-templates/coupon-templates (at most 20 characters)
+ * - `coupon_code`: marketing-templates/coupon-templates (at most 20 characters, or 15 in a limited-time offer)
  * - `limited_time_offer`: marketing-templates/limited-time-offer-templates. The time is a UNIX
  *   timestamp in milliseconds, such as Date.now() + 86_400_000.
  */
@@ -537,7 +537,8 @@ export class WhatsAppClient {
   }
 
   /**
-   * Sends up to 3 quick-reply buttons.
+   * Sends a text with 1 to 3 reply buttons. A tap arrives as an incoming message of type `interactive`,
+   * with the id of the button in `reply.id`.
    * https://developers.facebook.com/documentation/business-messaging/whatsapp/messages/interactive-reply-buttons-messages
    * The page gives no length limit for a text header, so none is checked.
    */

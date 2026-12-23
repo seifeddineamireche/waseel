@@ -207,7 +207,7 @@ export interface IncomingInteractiveMessage extends IncomingMessageBase {
   reply: { id: string; title: string; description: string | undefined };
 }
 
-/** The user tapped a quick-reply button of a template message. */
+/** The user tapped a quick-reply button of a template message. A tap on a button of sendButtons is `interactive`. */
 export interface IncomingButtonMessage extends IncomingMessageBase {
   type: 'button';
   payload: string;

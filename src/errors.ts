@@ -13,7 +13,7 @@ export class ConfigurationError extends WaseelError {}
 
 /**
  * What was given to a method is invalid, for example a button title that is too long, a phone number, an id,
- * a date, `maxBytes` or `pageSize`. `issues` lists every problem. Nothing was sent.
+ * a date, or the number in `maxBytes` or `pageSize`. `issues` lists every problem. Nothing was sent.
  */
 export class MessageInputError extends WaseelError {
   readonly issues: string[];
@@ -24,8 +24,8 @@ export class MessageInputError extends WaseelError {
 }
 
 /**
- * The Graph API answered with an error, or no complete answer arrived. Meta advises to build error
- * handling on `code` and `details`:
+ * The Graph API answered with an error, or no complete answer arrived, or a file is larger than `maxBytes`.
+ * Meta advises to build error handling on `code` and `details`:
  * https://developers.facebook.com/documentation/business-messaging/whatsapp/support/error-codes
  */
 export class WhatsAppApiError extends WaseelError {

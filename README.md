@@ -39,7 +39,9 @@ You need a Meta developer app created with the WhatsApp use case. Meta's guide i
 | Access token | In the app dashboard, the API Setup panel has a button to generate a temporary token, which expires quickly. For production, create a [system user](https://developers.facebook.com/documentation/business-messaging/whatsapp/access-tokens) in Business Settings, assign it your app, your WhatsApp account and your Messaging account, and generate a token with the `whatsapp_business_messaging` permission (the guide also lists `whatsapp_business_management` and `business_management`). |
 | Phone number id | Shown in the API Setup panel when you pick the sending number. It is not the phone number itself. Incoming webhooks also carry it as `metadata.phone_number_id`. |
 | App secret | In the app dashboard under App settings, Basic. It signs every webhook in the `X-Hub-Signature-256` header. See [Webhooks getting started](https://developers.facebook.com/docs/graph-api/webhooks/getting-started). |
-| Verify token | A string you choose yourself. You enter the same string in the app's webhook configuration, and Meta sends it back in the verification request so you can check it. |
+| Verify token | A string you choose yourself. You enter the same string in the app's webhook configuration later, when your server runs, and Meta sends it back in the verification request so you can check it. |
+
+Meta splits the former WhatsApp Business account (WABA) into [two accounts](https://developers.facebook.com/documentation/business-messaging/whatsapp/account-model-evolution). The WhatsApp account holds your phone number. The Messaging account holds your templates, the billing and the webhook subscriptions, and keeps the old id. The system user needs access to both.
 
 The dashboard changes over time, so follow Meta's current pages if a label differs. Keep all four values on your server, outside the repository.
 
@@ -147,6 +149,8 @@ createServer(async (req, res) => {
 }).listen(3000);
 ```
 
+Meta calls only a public HTTPS address, so on your own computer put a tunnel in front of port 3000. Start the server first. Then enter that address with `/webhook` at the end, and your verify token, in the webhook configuration of the app, and subscribe to `messages`: see [Webhooks](#webhooks).
+
 A complete bot, with a menu, orders and the location of the customer, is in [`examples/bot.js`](examples/bot.js).
 
 Keep the `try`, the size limit and the single buffer in your own server: an error that escapes an async handler stops the process, and anyone can call this URL, because the signature can only be checked once the body has been read. After a 200, do not count on Meta sending the webhook again: hand the work to a queue if you cannot afford to lose a message.
@@ -189,12 +193,12 @@ await client.markAsRead(incomingMessageId, { typingIndicator: true });
 ```
 
 - The methods are:
-  - `sendText`, `sendTemplate`, `sendButtons` (1 to 3 reply buttons), `sendList` and `sendUrlButton` (one button that opens a web page). The `header` of `sendButtons` can also be `{ type: 'image', id }` or `{ type: 'image', link }`, and the same with `video` and `document`. The one of `sendUrlButton` takes a `link` only;
-  - `sendMedia` (image, video, audio, document or sticker, by the `id` of an [uploaded file](#files) or a public `link`). Meta keeps a linked file for 10 minutes, so give a file that changes a new link. With `voice: true` an audio file is sent as a voice message, and must be Ogg with the OPUS codec;
+  - `sendText`, `sendTemplate`, `sendButtons` (1 to 3 reply buttons), `sendList` and `sendUrlButton` (one button that opens a web page). These last three also take a `header` and a `footer` of text. The `header` of `sendButtons` can be a file instead: `{ type: 'image', id }` or `{ type: 'image', link }`, and the same with `video` and `document`. In `sendUrlButton` such a file needs a `link`, not an `id`;
+  - `sendMedia` (image, video, audio, document or sticker, by the `id` of an [uploaded file](#files) or a public `link`). Meta keeps a copy of a linked file for 10 minutes, so when the file changes, send it with a new link. With `voice: true` an audio file is sent as a voice message, and must be Ogg with the OPUS codec;
   - `sendLocation`, and `sendLocationRequest`, which asks for the user's location. The answer is an incoming message of type `location`;
   - `sendContactRequest`, which asks a user with a username for their phone number. The answer is an incoming message of type `contacts`, with a card whose `origin` is `contact_request`;
   - `sendContacts`: only `formattedName` is required. A phone with its `waId` gets a button to write to that contact, and one without it a button to invite them to WhatsApp;
-  - `sendReaction` and `markAsRead`, which returns nothing and also marks the earlier messages of the chat.
+  - `sendReaction`, and `markAsRead`, which returns nothing. Meta then marks the earlier messages of the chat as read too, except in a group.
 - Every send returns `{ messageId, waId, raw }`, and for some templates `messageStatus`, which says whether Meta holds the message back to judge a new template. Match `messageId` with the `id` in `events.statuses` to follow the delivery.
 - Pass `replyTo` with a message id to send a message as a reply: in the third argument of `sendText` and `sendTemplate`, and in the input object of the others. WhatsApp does not show the quoted message above a template, and a reaction cannot be a reply.
 - Pass `callbackData` in the same place to attach a text of yours, such as an order number. Every status of the message brings it back as `callbackData`. It can have up to 512 characters.
@@ -202,7 +206,7 @@ await client.markAsRead(incomingMessageId, { typingIndicator: true });
   - a number goes through `normalizePhone()` with no default country, so pass full international numbers. It is sent with a plus sign, because Meta puts the country code of your business number in front of a number without one;
   - a user id, such as `US.13491208655302741918`, is the `userId` of an incoming message, or the `recipientUserId` of a status. The result then has `userId` in place of `waId`. It works only from the numbers of the business that received it, and not for authentication templates, which Meta refuses with code `131062`.
 - The limits documented by Meta are checked before anything is sent: text 4096 characters, button title 20, at most 10 list rows, caption 1024 and the rest. A `MessageInputError` lists every problem at once. The full table is exported as `MESSAGE_LIMITS`. Two things are sent as given, because waseel cannot judge them:
-  - the `components` of a template, whose limits depend on the approved text. They are typed for every kind of template Meta documents, such as coupons, carousels and one-time passwords. Percent-encode the value of a link button yourself (`encodeURIComponent`);
+  - the `components` of a template. They hold the values of its variables: above, `1042` takes the place of `{{1}}` in the body. Their limits depend on the approved text. They are typed for every kind of template Meta documents, such as coupons, carousels and one-time passwords. When the address of a link button ends in a variable, percent-encode its value yourself (`encodeURIComponent`);
   - the format of a media file: see Meta's [supported media types](https://developers.facebook.com/documentation/business-messaging/whatsapp/business-phone-numbers/media#supported-media-types).
 - The default Graph API version is `DEFAULT_GRAPH_API_VERSION`. Set `apiVersion` to pin another one. A request is given up after 30 seconds, or the `timeoutMs` you set, and `fetch` takes your own implementation, for a proxy for example.
 - Meta refuses messages that come too fast: with code `130429` above the throughput of your number (80 messages a second by default), and with `131056` above one message every 6 seconds to the same user, after a burst of up to 45. Set the client option `maxRetries` (0 to 5, off by default) to send a refused message again after 1 to 2 seconds, then 4 to 8, then 16 to 32 and so on, as [Meta advises](https://developers.facebook.com/documentation/business-messaging/whatsapp/about-the-platform#rate-limits). To know before you turn it on:
@@ -236,7 +240,7 @@ if (message.type === 'image') {
 
 - `downloadMedia` takes an incoming image, video, audio, document or sticker message, or the id of a file of the client's own number. Meta keeps incoming files for 7 days. The address in a message works for 5 minutes, and after that waseel asks for a new one.
 - If you turned on Meta's [No Storage](https://developers.facebook.com/documentation/business-messaging/whatsapp/no-storage) setting, Meta keeps uploads and incoming files for 1 hour only.
-- The file is held in memory. One larger than `maxBytes` is refused while it arrives. The default is 100 MB, the largest file that Meta passes on. When a user sends a larger one, the webhook brings the error code `131052` instead of the file, so that you can tell them.
+- The file is held in memory. One larger than `maxBytes` is refused while it arrives, with a `WhatsAppApiError`. The default is 100 MB, the largest file that Meta passes on. When a user sends a larger one, the webhook brings the error code `131052` instead of the file, so that you can tell them. Look for it in the `errors` of an `unsupported` message and in `events.errors`.
 - The type, the content and the `filename` of an incoming file are chosen by its sender. Never use `filename` as a path on your server.
 - The access token goes with every download, so waseel only contacts `lookaside.fbsbx.com`, the media host in Meta's documentation, and the host of a `baseUrl` that you set. For a file anywhere else, even on the Graph API itself, it throws a `ConfigurationError` that names the host. If you trust that host, list it in the client option `mediaHosts`.
 - An upload over Meta's size for its type is refused before it starts: 5 MB for an image, 16 MB for audio and video, 100 MB for anything else.
@@ -252,7 +256,7 @@ These functions do the work:
 
 - **`verifySubscription(query, verifyToken)`** checks `hub.mode` and `hub.verify_token` in constant time, and returns `hub.challenge` for you to send back.
 - **`verifyWebhook({ body, headers }, appSecret)`** checks `X-Hub-Signature-256`, which is `sha256=` followed by the HMAC-SHA256 of the raw body, keyed with your app secret. It checks this **before** it parses anything. A bad or missing signature throws `WebhookVerificationError`.
-  - `verifySignature()` does the check alone.
+  - `verifySignature(rawBody, signatureHeader, appSecret)` does the check alone. It does not throw for a wrong signature: it returns `true` or `false`, and you must refuse the request when it is `false`.
   - `parseWebhook()` parses a payload you have already verified.
 - `body` must be the raw text or bytes. With Express, use `express.raw({ type: 'application/json', limit: '4mb' })` on this route, not `express.json()`. Without the `limit` Express refuses anything over 100 KB, and a webhook can be up to 3 MB. `headers` and `query` are plain objects such as Express's `req.headers` and `req.query`, or the `Headers` and `URLSearchParams` of a Fetch request.
 - A blank verify token or app secret throws `ConfigurationError`. The check never passes by default.
@@ -263,12 +267,12 @@ These functions do the work:
   - interactive (a button reply or a list reply, in `reply`);
   - button (a template quick reply);
   - reaction, order, system;
-  - `unsupported`, for an unknown or malformed type, with its raw object. This never throws.
+  - `unsupported`, for an unknown or malformed type. The object is in `raw`, and the reasons that Meta gives are in `errors`. This never throws.
 - **Where a message comes from:** any of them can also have `replyTo` (the message it answers), `groupId`, `forwarded`, `referral` (a Click to WhatsApp ad, with its click id) and `referredProduct` (a catalog product).
 - **Statuses:** `events.statuses` holds `sent`, `delivered`, `read`, `played` (a voice message) and `failed`, or any other status string kept as it is. Each status includes `errors`, `conversation` and `pricing` when Meta sends them. Statuses can arrive late or out of order: keep the one furthest along, never replace `failed` with a late `sent`, and expect a `read` without a `delivered`. `events.errors` holds errors at the webhook level.
 - **Skipped items:** items that cannot be used, such as one with no id or a bad timestamp, are listed in `events.skipped` instead of crashing the parser.
 - **Duplicates:** a webhook can arrive more than once, and Meta retries for up to 7 days. Deduplicate messages by `id`, and statuses by `id` plus `status`, plus the participant for a message sent to a group (`participantUserId`, or `participantId` when it is missing). Answer 200 quickly and do the work afterwards.
-- **Other webhook fields:** only the `messages` field is parsed. If you subscribe to others, such as `message_template_status_update` or `user_preferences`, they give empty results: check them with `verifySignature()` and read the body yourself. Do the same for what Meta can put beside the messages in that field: `user_actions` ([clicks on a marketing message](https://developers.facebook.com/documentation/business-messaging/whatsapp/marketing-messages/track-click-events)) and `conversation_context` ([a summary of the conversation](https://developers.facebook.com/documentation/business-messaging/whatsapp/conversation-routing/conversation-context)).
+- **Other webhook fields:** only the `messages` field is parsed. If you subscribe to others, such as `message_template_status_update` or `user_preferences`, they give empty results: refuse the request unless `verifySignature()` returns `true`, and read the body yourself. Do the same for what Meta can put beside the messages in that field: `user_actions` ([clicks on a marketing message](https://developers.facebook.com/documentation/business-messaging/whatsapp/marketing-messages/track-click-events)) and `conversation_context` ([a summary of the conversation](https://developers.facebook.com/documentation/business-messaging/whatsapp/conversation-routing/conversation-context)).
 
 ## The 24-hour window and templates
 
@@ -284,9 +288,9 @@ for await (const { name, language, status } of client.listTemplates({ messagingA
 }
 ```
 
-- `listTemplates` goes through every page. `status` limits it to templates with one status, such as `APPROVED`, and each template also has its `category`, `quality`, `rejectedReason`, `parameterFormat` and `components`. `getTemplate(id)` reads one.
-- `messagingAccountId` is the id of your Messaging account, which Meta also calls the WhatsApp Business account. The API Setup panel shows it. The default is the one in the client options.
-- The token needs the `whatsapp_business_management` permission, and its system user needs access to the Messaging account. Without them Meta refuses with code `200`.
+- `listTemplates` goes through every page. `status` limits it to templates with one status, such as `APPROVED`, and each template also has its `category`, `quality`, `rejectedReason`, `parameterFormat` and `components` (its text, not the values that `sendTemplate` takes). `getTemplate(id)` reads one.
+- `messagingAccountId` is the id of your Messaging account, the former WhatsApp Business account. The API Setup panel shows it. The default is the one in the client options.
+- The token needs the `whatsapp_business_management` permission, and its system user needs access to the Messaging account. Without them Meta refuses the request, and the `code` of the `WhatsAppApiError` is `200`, which is not the HTTP status.
 - Meta allows 200 of these requests an hour by default, or [5000](https://developers.facebook.com/documentation/business-messaging/whatsapp/about-the-platform#rate-limits) to an active account with a registered phone number. Each page is one request, so do not ask before every message.
 
 ## Phone numbers and Arabic keywords
@@ -304,9 +308,9 @@ for await (const { name, language, status } of client.listTemplates({ messagingA
 
 | Error | When |
 | --- | --- |
-| `MessageInputError` | What you gave a method is invalid: a message that breaks a documented limit, a phone number, an id, a date, `maxBytes` or `pageSize`. `issues` lists every problem. Nothing was sent. |
+| `MessageInputError` | What you gave a method is invalid: a message that breaks a documented limit, a phone number, an id, a date, or the number in `maxBytes` or `pageSize`. `issues` lists every problem. Nothing was sent. |
 | `ConfigurationError` | A setting is missing or malformed: an option of the client, `timeoutMs`, a secret or verify token, `defaultCountryCode`, or keyword rules that cannot work. Also when a media file is on a host that you do not allow. |
-| `WhatsAppApiError` | The Graph API answered with an error, or no complete answer arrived. `status` is the HTTP status, or `0` after a network error or a timeout. Build your handling on `code` and `details`, as Meta advises. `fbtraceId` is what Meta's support asks for, and `body` holds the answer. |
+| `WhatsAppApiError` | The Graph API answered with an error, or no complete answer arrived, or a file is larger than `maxBytes`. `status` is the HTTP status, or `0` after a network error or a timeout. Build your handling on `code` and `details`, as Meta advises. `fbtraceId` is what Meta's support asks for, and `body` holds the answer. |
 | `WebhookVerificationError` | The signature or verify token is missing or wrong, or the payload is not a WhatsApp webhook. |
 
 All extend `WaseelError`. waseel never returns a fake result: when something is missing it throws.
@@ -321,7 +325,7 @@ For a message that Meta could not deliver in time, [no status may come at all](h
 
 - The webhook check fails closed: a blank app secret or verify token throws `ConfigurationError`, and a missing, malformed or wrong signature is rejected.
 - Verify the signature on the raw body, then parse that same body. Never parse and re-serialize first.
-- The access token is sent only to the Graph API host, or the `baseUrl` you set, and to Meta's media host when you [download a file](#files). Redirects are not followed. Never log the token, and do not log `WhatsAppApiError.body` blindly, since it can contain phone numbers.
+- The access token is sent only to the Graph API host, or the `baseUrl` you set, and, when you [download a file](#files), to Meta's media host and those you list in `mediaHosts`. Redirects are not followed. Never log the token, and do not log `WhatsAppApiError.body` blindly, since it can contain phone numbers.
 - Webhooks can arrive more than once. Deduplicate before you act (see [Webhooks](#webhooks)).
 - Keep the access token and app secret on your server. See [SECURITY.md](SECURITY.md) to report a vulnerability.
 

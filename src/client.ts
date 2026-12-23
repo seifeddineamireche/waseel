@@ -80,6 +80,15 @@ export interface WhatsAppClientOptions extends FetchOptions {
    * need no entry. A file anywhere else is refused.
    */
   mediaHosts?: readonly string[] | undefined;
+  /**
+   * How many times to send a message again when Meta refuses it because it came too fast, with code
+   * 130429 (the throughput of your number) or 131056 (too many messages to one user). From 0 to 5,
+   * default 0. The waits follow Meta's advice: 1 to 2 seconds, then 4 to 8, 16 to 32 and so on, up to 11
+   * minutes in all for 5. Nothing else is sent again: after a timeout or a server error, the customer
+   * could get the message twice.
+   * https://developers.facebook.com/documentation/business-messaging/whatsapp/about-the-platform#rate-limits
+   */
+  maxRetries?: number | undefined;
 }
 
 /**
@@ -262,6 +271,8 @@ export interface MarkAsReadOptions {
 }
 
 const API_VERSION_PATTERN = /^v\d+\.\d+$/;
+/** They wait at least 341 seconds. The largest burst to one user, 45 messages, costs 270. */
+const MAX_RETRIES = 5;
 /** From the page named at MESSAGE_LIMITS.templateName. */
 const TEMPLATE_NAME_PATTERN = /^[a-z0-9_]+$/;
 
@@ -363,6 +374,7 @@ export class WhatsAppClient {
   readonly baseUrl: string;
   readonly #messagingAccountId: string | undefined;
   readonly #mediaOrigins: Set<string>;
+  readonly #maxRetries: number;
   readonly #token: string;
   readonly #http: ResolvedFetchOptions;
 
@@ -390,12 +402,17 @@ export class WhatsAppClient {
     if (messagingAccountId !== undefined && (isBlank(messagingAccountId) || !/^[0-9]+$/.test(messagingAccountId.trim()))) {
       throw new ConfigurationError('messagingAccountId must be a string of digits');
     }
+    const maxRetries = options.maxRetries ?? 0;
+    if (!Number.isInteger(maxRetries) || maxRetries < 0 || maxRetries > MAX_RETRIES) {
+      throw new ConfigurationError(`maxRetries must be an integer from 0 to ${MAX_RETRIES}`);
+    }
     this.#token = options.accessToken.trim();
     this.phoneNumberId = options.phoneNumberId.trim();
     this.apiVersion = apiVersion;
     this.baseUrl = baseUrl;
     this.#messagingAccountId = messagingAccountId?.trim();
     this.#mediaOrigins = mediaOrigins(baseUrl, options.mediaHosts);
+    this.#maxRetries = maxRetries;
     this.#http = resolveFetchOptions(options);
   }
 
@@ -744,7 +761,7 @@ export class WhatsAppClient {
   }
 
   #post(body: Record<string, unknown>): Promise<JsonResponse> {
-    return this.#call('POST', `${this.phoneNumberId}/messages`, { body });
+    return this.#call('POST', `${this.phoneNumberId}/messages`, { body, maxRetries: this.#maxRetries });
   }
 
   #httpFor(opts: MediaTransferOptions): ResolvedFetchOptions {
@@ -755,7 +772,7 @@ export class WhatsAppClient {
   async #call(
     method: JsonRequest['method'],
     path: string,
-    content: Pick<JsonRequest, 'body' | 'form'> = {},
+    content: Pick<JsonRequest, 'body' | 'form' | 'maxRetries'> = {},
     opts: MediaTransferOptions = {}
   ): Promise<JsonResponse> {
     const url = joinUrl(this.baseUrl, `${this.apiVersion}/${path}`);

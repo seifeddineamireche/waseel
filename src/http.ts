@@ -14,6 +14,8 @@ export interface JsonRequest {
   body?: unknown;
   /** Sent in place of `body`, as multipart/form-data. */
   form?: FormData;
+  /** How many times to send it again when Meta refuses it for its speed. Default 0. */
+  maxRetries?: number;
 }
 
 export interface JsonResponse {
@@ -110,7 +112,31 @@ async function readJson(response: Response, token: string | undefined): Promise<
   return { status: response.status, body, text };
 }
 
-/** Sends one request and returns the status and the JSON body for any HTTP status. Throws as `exchange` does. */
+/**
+ * The refusals of a message that came too fast: 130429 for all the messages of the phone number, 131056
+ * for those to one user. The codes 4 and 80007 are not here, because they count the requests of an
+ * hour, and Meta says to stop when that limit is reached: more calls make the wait longer.
+ * https://developers.facebook.com/documentation/business-messaging/whatsapp/support/error-codes#throttling-errors
+ * https://developers.facebook.com/docs/graph-api/overview/rate-limiting
+ */
+function sentTooFast(res: JsonResponse): boolean {
+  const code = (res.body as { error?: { code?: unknown } | null } | null | undefined)?.error?.code;
+  return code === 130429 || code === 131056;
+}
+
+/**
+ * Meta: "retry after 4^X seconds (starting with X=0 and increasing X by 1 after each failure)". Up to as
+ * much again is added at random, so that messages refused together are not all sent together again.
+ * https://developers.facebook.com/documentation/business-messaging/whatsapp/about-the-platform#rate-limits
+ */
+function waitToRetry(retry: number): Promise<void> {
+  return new Promise((resolve) => setTimeout(resolve, 4 ** retry * 1000 * (1 + Math.random())));
+}
+
+/**
+ * Sends a request and returns the status and the JSON body for any HTTP status. Throws as `exchange` does.
+ * It is sent again only when `maxRetries` allows it, and only after an answer that refuses it for its speed.
+ */
 export async function requestJson(request: JsonRequest, options: ResolvedFetchOptions): Promise<JsonResponse> {
   const init: Parameters<typeof exchange>[1] = {
     method: request.method,
@@ -121,7 +147,11 @@ export async function requestJson(request: JsonRequest, options: ResolvedFetchOp
     init.body = JSON.stringify(request.body);
   }
   if (request.form !== undefined) init.body = request.form; // fetch adds the Content-Type, with the boundary
-  return exchange(request.url, init, request.token, options, (response) => readJson(response, request.token));
+  for (let retry = 0; ; retry += 1) {
+    const res = await exchange(request.url, init, request.token, options, (response) => readJson(response, request.token));
+    if (retry >= (request.maxRetries ?? 0) || !sentTooFast(res)) return res;
+    await waitToRetry(retry);
+  }
 }
 
 /** Downloads a file into memory. A refusal, or a file of more than `maxBytes`, is a WhatsAppApiError. */

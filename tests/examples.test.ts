@@ -105,6 +105,21 @@ test('the example bot: answers a customer without a visible number, and one refu
   await until(() => bot.logged.includes('HTTP 500'));
   assert.match(bot.logged, /HTTP 500/);
   await say(text('مرحبا'), refused);
+
+  // The reason why an order was not confirmed comes with the number of the order.
+  await say(tap('list_reply', 'chorba'), refused);
+  const order = String((await say(location, refused)).biz_opaque_callback_data);
+  await until(() => bot.logged.includes(`not delivered: ${order}`));
+  assert.match(bot.logged, new RegExp(`new order: ${order} شوربة فريك[^]*not delivered: ${order} .*HTTP 500`));
+});
+
+test('the example bot: a location long after the choice of a dish is not taken as an order', async () => {
+  const from = { from: '213550000007' };
+  const hoursAgo = (hours: number): object => ({ timestamp: String(Math.floor(Date.now() / 1000) - hours * 60 * 60) });
+  await say({ ...tap('list_reply', 'mhajeb'), ...hoursAgo(4) }, from);
+  assert.equal(((await say(location, from)).interactive as Interactive).type, 'button');
+  await say({ ...tap('list_reply', 'mhajeb'), ...hoursAgo(2) }, from);
+  assert.match(((await say(location, from)).text as { body: string }).body, /استلمنا طلبك: محاجب/);
 });
 
 test('the example bot: serves one customer in order, and nobody waits for the answer to another', async () => {
@@ -159,6 +174,7 @@ test('the example bot: does not answer a repeated webhook, a group, a reaction, 
   await say({ type: 'unsupported', errors: [{ code: 131060 }] }, { from });
   assert.equal(bot.sent.length, before + 2);
   assert.match(bot.logged, /ignored a message to the phone number id 106540352242923\n/, 'or a wrong id in .env would leave no trace');
+  assert.match(bot.logged, /too old to answer without a template: wamid\.OLD\n/, 'or nobody would know that this customer wrote');
 });
 
 test('the example bot: verifies the webhook, and refuses a wrong token or signature', async () => {

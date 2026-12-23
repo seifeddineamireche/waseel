@@ -58,11 +58,12 @@ const route = createKeywordRouter([
 ]);
 
 /**
- * The open order of each customer, with the last dish they chose. This and what comes below is only in memory:
- * use a database in production.
- * @type {Map<string, { id: string, dish: string }>}
+ * The open order of each customer, with the last dish they chose and when. This and what comes below is only in
+ * memory: use a database in production.
+ * @type {Map<string, { id: string, dish: string, at: Date }>}
  */
 const orders = new Map();
+const MAX_ORDER_AGE = 3 * 60 * 60 * 1000; // a location sent later than this has another reason
 /**
  * The last message of each customer, until it is answered.
  * @type {Map<string, { id: string, done: Promise<void> }>}
@@ -80,16 +81,19 @@ async function answer(to, user, message) {
   if (message.type === 'interactive') wish = message.reply.id;
 
   const order = orders.get(user);
-  if (message.type === 'location' && order !== undefined) {
+  const isOpen = order !== undefined && message.timestamp.getTime() - order.at.getTime() < MAX_ORDER_AGE;
+  if (message.type === 'location' && isOpen) {
     orders.delete(user);
     console.log('new order:', order.id, order.dish, message.latitude, message.longitude); // tell your kitchen here
     // Every status of this message brings the order number back, so a failure can be matched to the order.
-    await client.sendText(to, `استلمنا طلبك: ${order.dish}. سنوصله إلى موقعك.`, { callbackData: order.id });
+    await client
+      .sendText(to, `استلمنا طلبك: ${order.dish}. سنوصله إلى موقعك.`, { callbackData: order.id })
+      .catch((err) => console.error('not delivered:', order.id, reason(err)));
     return;
   }
   const dish = DISHES.find(({ id }) => id === wish);
   if (dish !== undefined) {
-    orders.set(user, { id: randomUUID(), dish: dish.title });
+    orders.set(user, { id: randomUUID(), dish: dish.title, at: message.timestamp });
     await client.sendLocationRequest(to, { body: `طلبك الآن: ${dish.title}، ${dish.description}. أين نوصله؟` });
     return;
   }
@@ -120,7 +124,9 @@ async function answer(to, user, message) {
 }
 
 /** @param {unknown} err */
-const report = (err) => console.error(err instanceof Error ? err.message : err);
+const reason = (err) => (err instanceof Error ? err.message : err);
+/** @param {unknown} err */
+const report = (err) => console.error(reason(err));
 
 /**
  * Ids of the last messages: a webhook can be delivered more than once.
@@ -150,7 +156,10 @@ function handle(message) {
   // come from a business that uses the API too, and two bots would answer each other for ever.
   if (message.type === 'unsupported' && !message.errors.some(({ code }) => code === 131060)) return;
   // After an outage Meta delivers old webhooks too. When 24 hours have passed, only a template can be sent.
-  if (!isWithinServiceWindow(message.timestamp)) return;
+  if (!isWithinServiceWindow(message.timestamp)) {
+    console.log('too old to answer without a template:', message.id);
+    return;
+  }
 
   const done = (last.get(user)?.done ?? Promise.resolve()).then(() => answer(to, user, message)).catch(report);
   last.set(user, { id: message.id, done });

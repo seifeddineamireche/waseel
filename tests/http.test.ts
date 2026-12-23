@@ -61,9 +61,13 @@ test('resolveFetchOptions: a global fetch replaced later is the one that is used
 
 test('resolveFetchOptions: a timeout or fetch that cannot work is a configuration error', () => {
   const bad = [0, -1, 1.5, Number.NaN, Number.POSITIVE_INFINITY, 2 ** 31, '5000' as unknown as number];
-  for (const timeoutMs of bad) assert.throws(() => resolveFetchOptions({ timeoutMs }), ConfigurationError, String(timeoutMs));
-  assert.equal(resolveFetchOptions({ timeoutMs: 2 ** 31 - 1 }).timeoutMs, 2 ** 31 - 1);
+  for (const timeoutMs of bad) {
+    assert.throws(() => resolveFetchOptions({ timeoutMs }), ConfigurationError, String(timeoutMs));
+    assert.throws(() => resolveFetchOptions({ timeoutMs }), /timeoutMs must be an integer from 1 to 2147483647/);
+  }
+  for (const timeoutMs of [1, 2 ** 31 - 1]) assert.equal(resolveFetchOptions({ timeoutMs }).timeoutMs, timeoutMs);
   assert.throws(() => resolveFetchOptions({ fetch: {} as typeof fetch }), ConfigurationError);
+  assert.throws(() => resolveFetchOptions({ fetch: {} as typeof fetch }), /fetch must be a function/);
 });
 
 test('requestJson: POST sends Accept, Content-Type, the JSON body and the caller headers', async () => {
@@ -136,6 +140,18 @@ test('requestJson: a network error becomes WhatsAppApiError with status 0', asyn
   });
 });
 
+test('requestJson: something thrown that is not an Error is still reported', async () => {
+  for (const thrown of ['offline', null]) {
+    const { options } = mockFetch(() => {
+      throw thrown;
+    });
+    await assert.rejects(requestJson({ method: 'GET', url: URL_X, headers: {} }, options), {
+      name: 'WhatsAppApiError',
+      message: `request failed: ${thrown}`
+    });
+  }
+});
+
 test('requestJson: a timeout of the caller\'s own fetch is not reported as timeoutMs', async () => {
   const { options } = mockFetch(() => {
     throw Object.assign(new Error('gave up after 5 seconds'), { name: 'TimeoutError' });
@@ -155,7 +171,7 @@ test('requestJson: a body that cannot be written as JSON is not reported as a fa
 });
 
 test('requestJson: the token is sent as a bearer token and kept out of the answer and the errors', async () => {
-  const token = 'EAAJB1x2y3z4';
+  const token = 'EAAJB1x2y3';
   const request = { method: 'GET' as const, url: URL_X, headers: {}, token };
   const quoted = mockFetch(() => json({ error: { message: `Malformed access token ${token}`, code: 190 } }, 401));
   const res = await requestJson(request, quoted.options);
@@ -167,6 +183,7 @@ test('requestJson: the token is sent as a bearer token and kept out of the answe
   for (const error of [
     new TypeError(`invalid header value "Bearer ${token}"`),
     Object.assign(new Error('failed'), { config }),
+    Object.assign(new Error('failed'), { config, [inspect.custom]: () => 'failed' }),
     new Error('failed', { cause: Object.assign(new Error('inner'), { config }) })
   ]) {
     const { options } = mockFetch(() => {
@@ -175,7 +192,8 @@ test('requestJson: the token is sent as a bearer token and kept out of the answe
     await assert.rejects(requestJson(request, options), (err: unknown) => {
       assert.ok(err instanceof WhatsAppApiError);
       assert.equal(err.status, 0);
-      assert.ok(!inspect(err, { depth: 20, showHidden: true }).includes(token));
+      assert.match(err.message, /details withheld because they contained the access token/);
+      assert.ok(!inspect(err, { depth: 20, showHidden: true, customInspect: false }).includes(token));
       return true;
     });
   }
@@ -280,6 +298,10 @@ test('requestJson: a redirect is an error, and is not followed', async () => {
     }
   );
   assert.equal(calls.length, 1);
+  for (const status of [300, 399]) {
+    const refused = mockFetch(() => json({ moved: true }, status));
+    await assert.rejects(requestJson({ method: 'GET', url: URL_X, headers: {} }, refused.options), { status, body: { moved: true } });
+  }
 });
 
 test('graphError: reads message, code, subcode and fbtrace id', () => {
@@ -347,6 +369,7 @@ test('graphError: fields of the wrong type are ignored', () => {
 
 test('graphError: an error that is not an object does not crash', () => {
   assert.equal(graphError({ status: 500, text: '', body: { error: 'oops' } }).message, 'HTTP 500');
+  assert.equal(graphError({ status: 500, text: '', body: { error: null } }).message, 'HTTP 500');
   assert.equal(graphError({ status: 500, text: '', body: null }).message, 'HTTP 500');
 });
 
@@ -370,6 +393,7 @@ test('getHeader: arrays give the first value, missing gives undefined', () => {
   assert.equal(getHeader({ 'x-a': undefined }, 'x-a'), undefined);
   assert.equal(getHeader({}, 'x-a'), undefined);
   assert.equal(getHeader({ 'x-a': [] }, 'x-a'), undefined);
+  assert.equal(getHeader(undefined as unknown as Record<string, string>, 'x-a'), undefined);
 });
 
 test('getHeader: reads a Fetch Headers object', () => {

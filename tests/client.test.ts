@@ -81,6 +81,49 @@ test('constructor: blank token, blank phone number id and bad apiVersion throw C
   assert.doesNotThrow(() => new WhatsAppClient({ ...base, apiVersion: 'v19.0' }));
 });
 
+test('constructor: each refusal says what is wrong', () => {
+  const cases: [Record<string, unknown> | undefined, RegExp][] = [
+    [undefined, /accessToken is required/],
+    [{ accessToken: undefined }, /accessToken is required/],
+    [{ accessToken: 'EAAJB one' }, /accessToken must be printable ASCII without spaces/],
+    [{ phoneNumberId: undefined }, /phoneNumberId is required/],
+    [{ phoneNumberId: ' ' }, /phoneNumberId is required/],
+    [{ phoneNumberId: 106540352242922 }, /phoneNumberId must be a string/],
+    [{ phoneNumberId: '+966501234567' }, /phoneNumberId must contain digits only/],
+    // The version and the ids go into the URL or the body as they are.
+    [{ apiVersion: 'v27.0/../v1.0' }, /apiVersion must look like "v27.0", got "v27.0\/..\/v1.0"/],
+    [{ apiVersion: '../v27.0' }, /apiVersion must look like/],
+    [{ messagingAccountId: '12x' }, /messagingAccountId must be a string of digits/],
+    [{ messagingAccountId: 'x12' }, /messagingAccountId must be a string of digits/],
+    [{ baseUrl: 'proxy?to=https://graph.facebook.com' }, /baseUrl must start with http:\/\/ or https:\/\//],
+    [{ baseUrl: 5 }, /baseUrl must start with http:\/\/ or https:\/\//],
+    [{ baseUrl: 'https://' }, /baseUrl is not a valid URL/],
+    [{ baseUrl: 'https://user@proxy.test' }, /baseUrl must not contain a user name or password/],
+    [{ baseUrl: 'https://:secret@proxy.test' }, /baseUrl must not contain a user name or password/],
+    [{ baseUrl: 'https://proxy.test/?to=' }, /baseUrl must not contain a query or fragment/]
+  ];
+  for (const [options, message] of cases) {
+    const input = options && { accessToken: TOKEN, phoneNumberId: PHONE_ID, ...options };
+    assert.throws(
+      () => new WhatsAppClient(input as unknown as WhatsAppClientOptions),
+      (err: unknown) => {
+        assert.ok(err instanceof ConfigurationError, `${JSON.stringify(options)}: ${String(err)}`);
+        assert.match(err.message, message);
+        return true;
+      }
+    );
+  }
+});
+
+test('constructor: spaces and line breaks around the token and the id are ignored', async () => {
+  // As in a secret read from a file.
+  const { client, calls } = setup(undefined, { accessToken: `${TOKEN}\r\n`, phoneNumberId: ` ${PHONE_ID}\n`, baseUrl: 'HTTPS://graph.facebook.com' });
+  await client.sendText(TO, 'x');
+  assert.equal(client.phoneNumberId, PHONE_ID);
+  assert.equal(only(calls).url.toLowerCase(), URL_.toLowerCase());
+  assert.equal(only(calls).headers.Authorization, `Bearer ${TOKEN}`);
+});
+
 test('constructor errors and the client never contain the token', () => {
   try {
     new WhatsAppClient({ accessToken: TOKEN, phoneNumberId: PHONE_ID, apiVersion: 'bad' });
@@ -189,6 +232,137 @@ test('sendText: 4096 characters is accepted, 4097 refused', async () => {
   const err = await refused(client.sendText(TO, 'a'.repeat(4097)));
   assert.match(err.issues.join(' '), /4097.*4096/);
   assert.equal(calls.length, 1);
+});
+
+test('every problem of a message is named, all of them at once, and nothing is sent', async () => {
+  const { client, calls } = setup();
+  const x = (count: number): string => 'x'.repeat(count);
+  const number = 'phone number must have 8 to 15 digits, got 3';
+  const replyTo = 'replyTo must be a non-empty message id';
+  const circular: Record<string, unknown> = {};
+  circular.self = circular;
+  const cases: [() => Promise<unknown>, string[]][] = [
+    [() => client.sendText('123', ' ', { replyTo: ' ' }), [number, 'text is required', replyTo]],
+    [() => client.sendText(TO, x(4097)), ['text is 4097 characters, the maximum is 4096']],
+    [
+      () => client.sendTemplate('123', { name: ' ', language: ' ' }, { replyTo: '' }),
+      [number, 'template name is required', 'template language is required', replyTo]
+    ],
+    [
+      () => client.sendTemplate(TO, { name: 'Promo', language: { code: '' }, components: [circular as never] }),
+      [
+        'template name may contain only lowercase letters a-z, digits and underscores',
+        'template language is required',
+        'template components cannot be written as JSON: Converting circular structure to JSON'
+      ]
+    ],
+    [
+      () =>
+        client.sendButtons('123', {
+          body: '',
+          header: ' ',
+          footer: ' ',
+          replyTo: '',
+          buttons: [
+            { id: 'a', title: 'Yes' },
+            { id: 'b', title: 'Yes' }
+          ]
+        }),
+      [
+        number,
+        'body is required',
+        'footer must not be empty (leave it out instead)',
+        'header must be a non-empty string',
+        replyTo,
+        'button 2 title is used twice (button 1 has it too)'
+      ]
+    ],
+    [
+      () => client.sendButtons(TO, { body: 'b', footer: 5 as never, buttons: [] }),
+      ['footer must be a string', 'buttons must have 1 to 3 entries, got 0']
+    ],
+    [
+      () =>
+        client.sendList('123', {
+          body: x(4097),
+          buttonText: x(21),
+          header: x(61),
+          footer: x(61),
+          replyTo: ' ',
+          sections: [
+            {
+              title: x(25),
+              rows: [
+                { id: 'a', title: x(25), description: x(73) },
+                { id: 'a', title: '' }
+              ]
+            }
+          ]
+        }),
+      [
+        number,
+        'body is 4097 characters, the maximum is 4096',
+        'buttonText is 21 characters, the maximum is 20',
+        'header is 61 characters, the maximum is 60',
+        'footer is 61 characters, the maximum is 60',
+        replyTo,
+        'section 1 title is 25 characters, the maximum is 24',
+        'section 1 row 1 title is 25 characters, the maximum is 24',
+        'section 1 row 1 description is 73 characters, the maximum is 72',
+        'section 1 row 2 title is required',
+        'section 1 row 2 id is used twice (section 1 row 1 has it too)'
+      ]
+    ],
+    [
+      () => client.sendList(TO, { body: 'b', buttonText: 'Open', sections: [{ rows: [] }] }),
+      ['section 1 has no rows']
+    ],
+    [
+      () => client.sendMedia('123', { type: 'gif' as never, replyTo: '' }),
+      [number, 'type must be one of image, video, audio, document, sticker', 'give exactly one of id and link', replyTo]
+    ],
+    [
+      () => client.sendMedia(TO, { type: 'audio', id: '', caption: 'c', filename: 'f' }),
+      ['id must be a non-empty string', 'audio messages do not take a caption', 'audio messages do not take a filename']
+    ],
+    [
+      () => client.sendMedia(TO, { type: 'document', link: ' ', caption: x(1025), filename: ' ', voice: true }),
+      [
+        'link must be a non-empty string',
+        'caption is 1025 characters, the maximum is 1024',
+        'filename must be a non-empty string',
+        'document messages do not take voice'
+      ]
+    ],
+    [
+      () => client.sendLocation('123', { latitude: 90.1, longitude: '3' as never, name: 5 as never, address: null as never, replyTo: ' ' }),
+      [
+        number,
+        'latitude must be a number between -90 and 90',
+        'longitude must be a number between -180 and 180',
+        'name must be a string',
+        'address must be a string',
+        replyTo
+      ]
+    ],
+    [() => client.sendReaction('123', '', ' '), [number, 'messageId is required', 'emoji is required']],
+    [() => client.markAsRead(' '), ['messageId is required']]
+  ];
+  for (const [send, issues] of cases) assert.deepEqual((await refused(send())).issues, issues);
+  assert.equal(calls.length, 0);
+});
+
+test('every kind of message can be a reply', async () => {
+  const { client, calls } = setup();
+  const replyTo = 'wamid.IN';
+  await client.sendText(TO, 'x', { replyTo });
+  await client.sendTemplate(TO, { name: 't', language: 'ar' }, { replyTo });
+  await client.sendButtons(TO, { body: 'b', buttons: [{ id: 'a', title: 'A' }], replyTo });
+  await client.sendList(TO, { body: 'b', buttonText: 'Open', sections: [{ rows: [{ id: 'a', title: 'A' }] }], replyTo });
+  await client.sendMedia(TO, { type: 'image', id: '1', replyTo });
+  await client.sendLocation(TO, { latitude: 1, longitude: 2, replyTo });
+  assert.equal(calls.length, 6);
+  for (const { body } of calls) assert.deepEqual(body.context, { message_id: replyTo }, String(body.type));
 });
 
 test('sendText: empty text and an invalid number are both listed, nothing is sent', async () => {
@@ -752,6 +926,16 @@ test('sendLocation: out of range and non-finite coordinates are refused', async 
   await refused(client.sendLocation(TO, { latitude: 0, longitude: 181 }));
 });
 
+test('sendLocation: the poles and the date line are accepted', async () => {
+  const { client, calls } = setup();
+  await client.sendLocation(TO, { latitude: -90, longitude: 180 });
+  await client.sendLocation(TO, { latitude: 90, longitude: -180 });
+  assert.deepEqual(calls.map(({ body }) => body.location), [
+    { latitude: '-90', longitude: '180' },
+    { latitude: '90', longitude: '-180' }
+  ]);
+});
+
 test('sendReaction: exact body and an empty emoji is refused', async () => {
   const { client, calls } = setup();
   await client.sendReaction(TO, 'wamid.IN', '\u{1F600}');
@@ -887,6 +1071,22 @@ test('a 2xx answer without messages[0].id throws and does not fake a result', as
       return true;
     });
   }
+});
+
+test('an answer that does not confirm the message says so and keeps what was received', async () => {
+  const sent = /the API answered without messages\[0\]\.id, so the send is not confirmed/;
+  const read = /mark as read: the response did not contain success: true/;
+  const answers: [() => Response, unknown][] = [
+    [() => json({ messages: [{ id: '' }] }), { messages: [{ id: '' }] }],
+    [() => json({ messages: {} }), { messages: {} }],
+    [() => new Response('OK'), 'OK']
+  ];
+  for (const [respond, body] of answers) {
+    await assert.rejects(setup(respond).client.sendText(TO, 'x'), { name: 'WhatsAppApiError', status: 200, body, message: sent });
+    await assert.rejects(setup(respond).client.markAsRead('wamid.X'), { name: 'WhatsAppApiError', status: 200, body, message: read });
+  }
+  // Some fetch implementations answer a refused redirect with this one: its status is 0.
+  await assert.rejects(setup(() => Response.error()).client.sendText(TO, 'x'), { name: 'WhatsAppApiError', status: 0, message: 'HTTP 0' });
 });
 
 test('a redirect is not followed and throws', async () => {

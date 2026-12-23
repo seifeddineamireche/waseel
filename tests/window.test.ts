@@ -29,6 +29,7 @@ test('isWithinServiceWindow: a Date and now as a Date', () => {
 test('isWithinServiceWindow: a webhook timestamp string is epoch seconds', () => {
   const seconds = String(T0 / 1000);
   assert.equal(isWithinServiceWindow(seconds, T0 + 1000), true);
+  assert.equal(isWithinServiceWindow(` ${seconds}\n`, T0 + 1000), true);
   assert.equal(isWithinServiceWindow(seconds, T0 + SERVICE_WINDOW_MS + 1000), false);
 });
 
@@ -53,17 +54,31 @@ test('serviceWindowEndsAt: adds 24 hours for each input form', () => {
   assert.equal(serviceWindowEndsAt(new Date(T0)).getTime(), expected);
   assert.equal(serviceWindowEndsAt(String(T0 / 1000)).getTime(), expected);
   assert.equal(serviceWindowEndsAt(new Date(T0).toISOString()).getTime(), expected);
+  assert.equal(serviceWindowEndsAt('2026-01-31').toISOString(), '2026-02-01T00:00:00.000Z');
 });
 
 test('invalid dates throw MessageInputError', () => {
-  assert.throws(() => serviceWindowEndsAt('not a date'), MessageInputError);
-  assert.throws(() => serviceWindowEndsAt(''), MessageInputError);
-  assert.throws(() => serviceWindowEndsAt(Number.NaN), MessageInputError);
-  assert.throws(() => serviceWindowEndsAt(new Date('x')), MessageInputError);
-  assert.throws(() => isWithinServiceWindow('nope'), MessageInputError);
-  // 13 digits is milliseconds, not a webhook timestamp in seconds.
-  assert.throws(() => serviceWindowEndsAt(String(T0)), MessageInputError);
-  // The sender's number instead of the time of the message: the window would never close.
-  for (const phone of ['966501234567', '16505551234']) assert.throws(() => isWithinServiceWindow(phone), MessageInputError);
-  assert.throws(() => isWithinServiceWindow(T0, Number.NaN), MessageInputError);
+  const LAST_DATE = 8.64e15; // The last time a Date can hold. The window would end after it.
+  const invalid = [
+    'not a date',
+    '',
+    Number.NaN,
+    Number.POSITIVE_INFINITY,
+    new Date('x'),
+    LAST_DATE + 1,
+    // A field that is missing from the caller's database.
+    undefined as unknown as string,
+    null as unknown as string,
+    // 13 digits is milliseconds, not a webhook timestamp in seconds.
+    String(T0),
+    // The sender's number instead of the time of the message: the window would never close.
+    '966501234567',
+    '16505551234'
+  ];
+  for (const value of invalid) {
+    assert.throws(() => serviceWindowEndsAt(value), /^MessageInputError: .*lastUserMessageAt is not a valid date/, String(value));
+    assert.throws(() => isWithinServiceWindow(value), /^MessageInputError: .*lastUserMessageAt is not a valid date/, String(value));
+  }
+  assert.throws(() => serviceWindowEndsAt(LAST_DATE), /^MessageInputError: .*lastUserMessageAt is not a valid date/);
+  assert.throws(() => isWithinServiceWindow(T0, Number.NaN), /^MessageInputError: .*now is not a valid date/);
 });

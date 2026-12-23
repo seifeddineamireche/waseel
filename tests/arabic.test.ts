@@ -38,11 +38,14 @@ test('normalizeArabic: lower-cases Latin letters', () => {
 
 test('normalizeArabic: Arabic and Latin punctuation become spaces', () => {
   assert.equal(normalizeArabic('مرحبا، كيف؟ حالك؛ ok!'), 'مرحبا كيف حالك ok');
+  assert.equal(normalizeArabic('نعم،السعر'), 'نعم السعر', 'also with no space after the mark');
 });
 
 test('normalizeArabic: collapses whitespace and trims', () => {
   assert.equal(normalizeArabic('  a \n\t b   '), 'a b');
   assert.equal(normalizeArabic(''), '');
+  // The text of a message that has none, from plain JavaScript.
+  for (const missing of [undefined, null]) assert.equal(normalizeArabic(missing as unknown as string), '');
 });
 
 test('normalizeArabic: zero-width characters do not split words', () => {
@@ -68,20 +71,22 @@ test('normalizeArabic: an emoji leaves nothing behind, and 1️⃣ becomes 1', (
 test('normalizeArabic: Quranic marks, isolated diacritics and accents without a letter', () => {
   assert.equal(normalizeArabic('ٱلرَّحۡمَٰنِ'), 'الرحمن');
   assert.equal(normalizeArabic('لَهُۥ مُحَمَّدٌ ؐ'), 'له محمد');
-  assert.equal(normalizeArabic('مرحبﹰا'), 'مرحبا');
+  assert.equal(normalizeArabic('مﹶرحبﹰا'), 'مرحبا');
   assert.equal(normalizeArabic('l´adresse merci´'), 'l adresse merci');
+  assert.equal(normalizeArabic('΅'), '', 'two marks without a letter');
   assert.equal(normalizeArabic('Café'), 'café', 'accents that belong to a letter stay');
 });
 
 test('normalizeArabic: a long run of diacritics does not block the process', () => {
   // Unicode normalization sorts the marks after a letter, which took 3 seconds for a text of this size.
-  const text = `م${'\u0651'.repeat(32_768)}${'\u0650'.repeat(32_768)}رحبا`;
+  const word = `م${'\u0651'.repeat(32_768)}${'\u0650'.repeat(32_768)}رحبا`;
   const start = performance.now();
-  assert.equal(normalizeArabic(text), 'مرحبا');
+  assert.equal(normalizeArabic(`${word} ${word}`), 'مرحبا مرحبا');
   // These Japanese characters only become marks during normalization.
   normalizeArabic('\uFF9E\u0650\uFF9F\u0651'.repeat(32_768));
   assert.ok(performance.now() - start < 1000);
   assert.equal(normalizeArabic(`e\u0301 ${'x\u0323\u0301'}`), `\u00e9 ${'x\u0323\u0301'.normalize('NFKC')}`, 'normal accents are kept');
+  assert.equal(normalizeArabic(`e${'\u0301'.repeat(40)}`), `\u00e9${'\u0301'.repeat(29)}`, 'and so are the first 30 of a run');
 });
 
 test("word mode: 'سعر' matches the whole word", () => {
@@ -197,6 +202,36 @@ test('createKeywordRouter: rejects an unknown match mode', () => {
   assert.throws(() => createKeywordRouter([bad]), ConfigurationError);
 });
 
+test('createKeywordRouter: the error names every problem and its rule', () => {
+  const rules = [
+    { id: ' ', keywords: ['x'] },
+    { id: 'a', keywords: [] },
+    { id: 'b', keywords: ['y'] },
+    { id: 'b', keywords: ['z'], match: 'fuzzy' },
+    { id: 'c', keywords: ['ok', '؟!'], attachedLetters: 'yes' },
+    { id: 'd' },
+    null,
+    'سعر'
+  ] as unknown as KeywordRule[];
+  assert.throws(() => createKeywordRouter(rules), {
+    name: 'ConfigurationError',
+    message:
+      'Invalid keyword rules: ' +
+      [
+        'rule 0: id is empty',
+        'rule 1: keywords is empty',
+        'rule 3: duplicate id "b"',
+        'rule 3: unknown match mode "fuzzy"',
+        'rule 4: attachedLetters must be true or false',
+        'rule 4: keyword "؟!" is empty after normalization',
+        'rule 5: keywords is empty',
+        'rule 6: rule is not an object',
+        'rule 7: rule is not an object'
+      ].join('; ')
+  });
+  assert.throws(() => createKeywordRouter({} as unknown as KeywordRule[]), /rules must be an array/);
+});
+
 test('createKeywordRouter: the error lists every problem', () => {
   assert.throws(
     () =>
@@ -236,6 +271,12 @@ test('attachedLetters: a keyword is still not matched inside another word', () =
   for (const text of ['اسعار', 'مسعر', 'سعرها', 'السعرات', 'يسعر', 'ببسعر', 'اللسعر', 'الوسعر']) {
     assert.equal(matchKeywords(text, ATTACHED('سعر')), undefined, text);
   }
+  for (const text of ['اللسعر', 'كللسعر', 'السعرات']) assert.equal(matchKeywords(text, ATTACHED('السعر')), undefined, text);
+  assert.equal(matchKeywords('للأب', ATTACHED('كتاب')), undefined, 'a keyword without the article loses no letters');
+});
+
+test('attachedLetters: a keyword that is empty after normalization matches nothing', () => {
+  for (const text of ['و', 'بال', 'للسعر']) assert.equal(matchKeywords(text, ATTACHED('؟!')), undefined, text);
 });
 
 test('attachedLetters: ل before a word that starts with ل', () => {
@@ -251,6 +292,7 @@ test('attachedLetters: أل, إل and آل at the start of a keyword are not the
     ['📞 آلة', 'الحمد لله'],
     ['آلي', 'للي'],
     ['ألعاب', 'للعاب'],
+    ['ألعاب'.normalize('NFD'), 'للعاب'],
     ['ألم', 'للم'],
     // Typed without the hamza or the madda, as most people do.
     ['الة', 'الحمد لله'],
@@ -264,6 +306,7 @@ test('attachedLetters: أل, إل and آل at the start of a keyword are not the
     assert.equal(matchKeywords(text, ATTACHED('آلة'))?.rule.id, 'k', text);
     assert.equal(matchKeywords(text, ATTACHED('الة'))?.rule.id, 'k', text);
   }
+  assert.equal(matchKeywords('للأسعار', ATTACHED('الأسعار'))?.rule.id, 'k', 'a hamza after the article changes nothing');
 });
 
 test('attachedLetters: in a phrase only the first word can carry them', () => {
@@ -271,6 +314,8 @@ test('attachedLetters: in a phrase only the first word can carry them', () => {
   assert.equal(matchKeywords('سؤال عن الساعات العمل', ATTACHED('ساعات العمل'))?.rule.id, 'k');
   assert.equal(matchKeywords('ساعات بالعمل', ATTACHED('ساعات العمل')), undefined);
   assert.equal(matchKeywords('وساعات', ATTACHED('ساعات العمل')), undefined);
+  assert.equal(matchKeywords('ومتى يصل الطلب؟', ATTACHED('متى يصل الطلب'))?.rule.id, 'k');
+  assert.equal(matchKeywords('ومتى يصل المنتج؟', ATTACHED('متى يصل الطلب')), undefined);
 });
 
 test('attachedLetters: exact and prefix modes keep their position rule', () => {

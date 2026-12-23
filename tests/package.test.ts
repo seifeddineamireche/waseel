@@ -2,6 +2,8 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { createRequire } from 'node:module';
 import * as api from '../src/index.js';
+// The compiler checks that these are exported: they come from a module whose other names are internal.
+import type { FetchOptions, HeadersSource, RawBody, ValueReader } from '../src/index.js';
 
 test('the package exports every public name, and nothing internal', () => {
   assert.deepEqual(Object.keys(api).sort(), [

@@ -138,6 +138,8 @@ createServer(async (req, res) => {
 }).listen(3000);
 ```
 
+A complete bot, with a menu, orders and the location of the customer, is in [`examples/bot.js`](examples/bot.js).
+
 Keep the `try`, the size limit and the single buffer in your own server: an error that escapes an async handler stops the process, and anyone can call this URL, because the signature can only be checked once the body has been read. After a 200, do not count on Meta sending the webhook again: hand the work to a queue if you cannot afford to lose a message.
 
 `message.from` is the sender's phone number, which `sendText` accepts as it is. It can be missing for a user who has a WhatsApp username. Send to `message.userId` then, as the example does. To recognize a person, use `message.userId` too, as Meta advises: it is there with or without a phone number. It changes when they change their number, and a message of type `system` then gives you `previousUserId` and `newUserId`, so update what you stored. A message with a `groupId` was written in a group, and `from` is the person who wrote it, so replying to `from` would answer them privately.

@@ -1,0 +1,158 @@
+import { after, before, test } from 'node:test';
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { ServerProcess, VERIFY_TOKEN, until } from './server-process.js';
+import { path, typeProblems } from './type-check.js';
+
+const FILE = path('examples/bot.js');
+const code = readFileSync(FILE, 'utf8');
+const env = Object.fromEntries(
+  readFileSync(path('examples/env.example'), 'utf8')
+    .split(/\r?\n/)
+    .filter((line) => /^\w+=/.test(line))
+    .map((line) => [line.slice(0, line.indexOf('=')), line.slice(line.indexOf('=') + 1)])
+);
+
+test('the example bot passes the type checker', () => {
+  assert.deepEqual(typeProblems(new Map([[FILE, code]])), []);
+});
+
+test('examples/env.example names every variable that the bot reads, and holds no value', () => {
+  const read = [...code.matchAll(/env\('(\w+)'\)|process\.env\.(\w+)/g)].map((match) => match[1] ?? match[2]);
+  assert.deepEqual(Object.keys(env).sort(), [...new Set(read)].sort());
+  assert.deepEqual(Object.values(env).filter((value) => value !== ''), ['3000'], 'only the port');
+});
+
+let bot: ServerProcess;
+before(async () => {
+  bot = new ServerProcess(code, { PORT: '0', SUPPORT_PHONE: '+213 550 12 34 56' });
+  await bot.start();
+});
+after(() => bot?.stop());
+
+let count = 0;
+/** Delivers one message of a customer, and gives what the bot sends back. */
+async function say(message: object, from: object = { from: '213550000002', from_user_id: 'DZ.2' }): Promise<Record<string, unknown>> {
+  const before = bot.sent.length;
+  count += 1;
+  const timestamp = String(Math.floor(Date.now() / 1000));
+  assert.equal(await bot.deliver({ messages: [{ id: `wamid.${count}`, timestamp, ...from, ...message }] }), 200);
+  await until(() => bot.sent.length > before);
+  assert.equal(bot.sent.length, before + 1, `one answer. The bot wrote: ${bot.logged}`);
+  return bot.sent.at(-1)!;
+}
+const text = (body: string): object => ({ type: 'text', text: { body } });
+const tap = (kind: 'button_reply' | 'list_reply', id: string): object => ({ type: 'interactive', interactive: { type: kind, [kind]: { id, title: 'x' } } });
+const location = { type: 'location', location: { latitude: 36.7538, longitude: 3.0588 } };
+
+interface Interactive {
+  type: string;
+  body: { text: string };
+  action: { buttons?: { reply: { id: string } }[]; sections?: { rows: { id: string }[] }[] };
+}
+
+test('the example bot: from the first message to the order', async () => {
+  const welcome = await say(text('السلام عليكم'));
+  const { action } = welcome.interactive as Interactive;
+  assert.deepEqual(action.buttons?.map(({ reply }) => reply.id), ['menu', 'hours', 'support']);
+  assert.equal(welcome.to, '+213550000002');
+
+  const menu = (await say(tap('button_reply', 'menu'))).interactive as Interactive;
+  const dish = menu.action.sections?.[0]?.rows[0]?.id ?? '';
+  const request = (await say(tap('list_reply', dish))).interactive as Interactive;
+  assert.equal(request.type, 'location_request_message');
+  // Another choice takes the place of the first one, and the bot says what the order is now.
+  const changed = (await say(tap('list_reply', 'mhajeb'))).interactive as Interactive;
+  assert.match(changed.body.text, /طلبك الآن: محاجب/);
+
+  const done = await say(location);
+  assert.match((done.text as { body: string }).body, /استلمنا طلبك: محاجب/);
+  await until(() => bot.logged.includes('new order:'));
+  assert.match(bot.logged, /new order: \S+ .+ 36\.7538 3\.0588/);
+
+  // A failure that Meta reports later names the order.
+  const order = done.biz_opaque_callback_data as string;
+  const failed = { id: 'wamid.OUT', status: 'failed', timestamp: '1750000000', biz_opaque_callback_data: order, errors: [{ code: 131026, title: 'x' }] };
+  assert.equal(await bot.deliver({ statuses: [failed] }), 200);
+  await until(() => bot.logged.includes('not delivered:'));
+  assert.ok(bot.logged.includes(`not delivered: ${order}`));
+
+  // The order is closed, so another location starts from the beginning.
+  assert.equal(((await say(location)).interactive as Interactive).type, 'button');
+});
+
+test('the example bot: understands how customers write', async () => {
+  for (const wish of ['القائمة من فضلك', 'واش عندكم اليوم؟', 'بكم السعر', 'والأسعار', 'Menu!']) {
+    assert.equal(((await say(text(wish))).interactive as Interactive).type, 'list', wish);
+  }
+  assert.match(((await say(text('وقتاش تفتحو؟'))).text as { body: string }).body, /نفتح/);
+  for (const wish of ['حاب نهدر مع الموظف', 'السعر غلط، نحب نهدر مع موظف']) {
+    const [card] = (await say(text(wish))).contacts as { phones: object[] }[];
+    assert.deepEqual(card?.phones, [{ phone: '+213 550 12 34 56', wa_id: '213550123456' }], wish);
+  }
+  for (const wish of ['ماشي مشكل', 'شكرا على المساعدة']) assert.equal(((await say(text(wish))).interactive as Interactive).type, 'button', wish);
+});
+
+test('the example bot: answers a customer without a visible number, and one refused answer does not stop the next', async () => {
+  assert.equal((await say(text('مرحبا'), { from_user_id: 'DZ.13491208655302741918' })).recipient, 'DZ.13491208655302741918');
+  const refused = { from: '213550000001', from_user_id: 'DZ.1' };
+  await say(text('مرحبا'), refused);
+  await until(() => bot.logged.includes('HTTP 500'));
+  await say(text('مرحبا'), refused);
+});
+
+test('the example bot: does not answer a repeated webhook, a group, a reaction or an old message', async () => {
+  const now = String(Math.floor(Date.now() / 1000));
+  const from = '213550000003';
+  const before = bot.sent.length;
+  const hello = { id: 'wamid.HELLO', timestamp: now, from, ...text('مرحبا') };
+  const messages = [
+    hello,
+    hello,
+    { ...hello, id: 'wamid.GROUP', group_id: 'Y2FwaV9ncm91cDox' },
+    { id: 'wamid.REACTION', timestamp: now, from, type: 'reaction', reaction: { message_id: 'wamid.OUT', emoji: '👍' } },
+    { ...hello, id: 'wamid.OLD', timestamp: String(Number(now) - 24 * 60 * 60) }
+  ];
+  assert.equal(await bot.deliver({ messages }), 200);
+  await until(() => bot.sent.length > before);
+  assert.equal(await bot.deliver({ messages: [hello] }), 200);
+  await say(text('مرحبا'), { from }); // answered after the others, because one customer is served in order
+  assert.equal(bot.sent.length, before + 2);
+});
+
+test('the example bot: verifies the webhook, and refuses a wrong token or signature', async () => {
+  const query = (token: string): string => `/webhook?hub.mode=subscribe&hub.challenge=1158201444&hub.verify_token=${token}`;
+  assert.deepEqual(await bot.request('GET', query(VERIFY_TOKEN)), { status: 200, text: '1158201444' });
+  assert.equal((await bot.request('GET', query('wrong'))).status, 401);
+  assert.equal((await bot.request('POST', '/webhook', '{}')).status, 401);
+  assert.equal((await bot.request('GET', '/other')).status, 404);
+});
+
+test('the example bot: says at start which variable is missing or wrong', async () => {
+  const cases = [
+    { phone: '', message: /SUPPORT_PHONE is not set: see examples\/env\.example/ },
+    { phone: '0550 12 34 56', message: /SUPPORT_PHONE needs a plus sign and the country code/ },
+    { phone: '+213 550', message: /phone number must have 8 to 15 digits/ }
+  ];
+  for (const { phone, message } of cases) {
+    const wrong = new ServerProcess(code, { PORT: '0', SUPPORT_PHONE: phone });
+    try {
+      await assert.rejects(wrong.start(), message);
+    } finally {
+      wrong.stop();
+    }
+  }
+});
+
+// Windows has no such signal: it ends the process at once.
+test('the example bot: ends by itself when it is asked to stop', { skip: process.platform === 'win32' }, async () => {
+  const stopped = new ServerProcess(code, { PORT: '0', SUPPORT_PHONE: '+213550123456' });
+  try {
+    await stopped.start();
+    const exit = new Promise((resolve) => stopped.child.once('exit', resolve));
+    stopped.child.kill('SIGTERM');
+    assert.equal(await exit, 0);
+  } finally {
+    stopped.stop();
+  }
+});

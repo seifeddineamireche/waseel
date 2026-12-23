@@ -1,0 +1,110 @@
+import { fork, type ChildProcess } from 'node:child_process';
+import { createHmac } from 'node:crypto';
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { request } from 'node:http';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import ts from 'typescript';
+
+export const SECRET = 'example-app-secret';
+export const VERIFY_TOKEN = 'example-verify-token';
+
+// In place of the Graph API: it reports what was sent, and refuses a recipient that ends in 1.
+const FAKE_FETCH = `process.on('disconnect', () => process.exit()); // a stopped test run leaves no server behind
+process.channel.unref();
+globalThis.fetch = async (_url, init) => {
+  const body = JSON.parse(init.body);
+  process.send(body);
+  const refused = (body.to ?? body.recipient).endsWith('1');
+  return Response.json(refused ? {} : { messages: [{ id: 'wamid.OUT' }] }, { status: refused ? 500 : 200 });
+};
+`;
+
+type Message = Record<string, unknown>;
+
+/** A server example that runs in its own process, without a real network. */
+export class ServerProcess {
+  /** The messages that the example sent. */
+  readonly sent: Message[] = [];
+  /** What it wrote to the console. */
+  logged = '';
+  port = 0;
+  readonly #folder = mkdtempSync(join(tmpdir(), 'waseel-example-'));
+  readonly child: ChildProcess;
+
+  /** `code` gives its port with process.send(), or writes "listening on port N". */
+  constructor(code: string, env: Record<string, string> = {}) {
+    const library = JSON.stringify(new URL('../src/index.js', import.meta.url).href);
+    const { outputText } = ts.transpileModule(code.replace("from 'waseel'", `from ${library}`), {
+      compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.ESNext }
+    });
+    const file = join(this.#folder, 'server.mjs');
+    writeFileSync(file, FAKE_FETCH + outputText);
+    this.child = fork(file, {
+      env: {
+        ...process.env,
+        WHATSAPP_TOKEN: 'test-token',
+        WHATSAPP_PHONE_NUMBER_ID: '106540352242922',
+        WHATSAPP_VERIFY_TOKEN: VERIFY_TOKEN,
+        WHATSAPP_APP_SECRET: SECRET,
+        ...env
+      },
+      execArgv: ['--max-old-space-size=64'], // so that memory an attacker can take shows up here
+      stdio: ['ignore', 'pipe', 'pipe', 'ipc']
+    });
+  }
+
+  async start(): Promise<void> {
+    this.port = await new Promise<number>((resolve, reject) => {
+      const log = (chunk: unknown): void => {
+        this.logged += String(chunk);
+        const [, port] = /listening on port (\d+)/.exec(this.logged) ?? [];
+        if (port !== undefined) resolve(Number(port));
+      };
+      this.child.stdout?.on('data', log);
+      this.child.stderr?.on('data', log);
+      // 'close' and not 'exit', which can come before the last lines of the console.
+      this.child.once('close', (code) => reject(new Error(`the example stopped at start with code ${code}: ${this.logged}`)));
+      this.child.on('message', (message) => {
+        if (typeof message === 'number') resolve(message);
+        else this.sent.push(message as Message);
+      });
+    });
+  }
+
+  stop(): void {
+    this.child.kill();
+    rmSync(this.#folder, { recursive: true, force: true });
+  }
+
+  request(method: string, path: string, body?: string | Buffer, headers: Record<string, string> = {}): Promise<{ status: number; text: string }> {
+    return new Promise((resolve, reject) => {
+      const req = request({ host: '127.0.0.1', port: this.port, method, path, headers, timeout: 5000 }, (res) => {
+        const chunks: Buffer[] = [];
+        res.on('data', (chunk: Buffer) => chunks.push(chunk));
+        res.on('end', () => resolve({ status: res.statusCode ?? 0, text: Buffer.concat(chunks).toString('utf8') }));
+        res.on('error', reject);
+      });
+      req.on('error', reject);
+      req.on('timeout', () => req.destroy(new Error('no answer within 5 seconds')));
+      req.end(body);
+    });
+  }
+
+  /** Delivers a signed webhook as Meta does. `value` has the messages, contacts or statuses. */
+  async deliver(value: object): Promise<number> {
+    return (await this.request('POST', '/webhook', ...signed(value))).status;
+  }
+}
+
+/** The body of a webhook, and the header with its signature. */
+export function signed(value: object): [body: string, headers: Record<string, string>] {
+  const metadata = { display_phone_number: '15550783881', phone_number_id: '106540352242922' };
+  const change = { field: 'messages', value: { messaging_product: 'whatsapp', metadata, ...value } };
+  const body = JSON.stringify({ object: 'whatsapp_business_account', entry: [{ id: '1', changes: [change] }] });
+  return [body, { 'X-Hub-Signature-256': `sha256=${createHmac('sha256', SECRET).update(body).digest('hex')}` }];
+}
+
+export async function until(done: () => boolean): Promise<void> {
+  for (let i = 0; i < 250 && !done(); i++) await new Promise((resolve) => setTimeout(resolve, 20));
+}

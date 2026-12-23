@@ -1,0 +1,188 @@
+// @ts-check
+/*
+ * A delivery bot in Arabic, in one file and with nothing else to install: it shows the menu, takes an order,
+ * asks for the location of the customer, and gives the number of a person to those who need one.
+ *
+ *   npm ci                                   in the root of the repository; it also builds waseel
+ *   copy examples/env.example to .env, in the root too, and write your own values in it
+ *   node --env-file=.env examples/bot.js     needs Node.js 20.6 or later
+ *
+ * Meta only calls a public HTTPS address, so put a tunnel or a proxy in front of the bot. Then save that
+ * address with /webhook at the end, and your verify token, in the app dashboard, and subscribe to `messages`.
+ *
+ * In a project of your own, install waseel as the README says, and copy this file.
+ */
+import { randomUUID } from 'node:crypto';
+import { createServer } from 'node:http';
+import {
+  WebhookVerificationError,
+  WhatsAppClient,
+  createKeywordRouter,
+  isWithinServiceWindow,
+  normalizePhone,
+  verifySubscription,
+  verifyWebhook
+} from 'waseel';
+
+/** @param {string} name */
+function env(name) {
+  const value = process.env[name];
+  if (!value) throw new Error(`${name} is not set: see examples/env.example`);
+  return value;
+}
+
+const APP_SECRET = env('WHATSAPP_APP_SECRET');
+const VERIFY_TOKEN = env('WHATSAPP_VERIFY_TOKEN');
+const SUPPORT_PHONE = env('SUPPORT_PHONE');
+if (!SUPPORT_PHONE.startsWith('+')) throw new Error('SUPPORT_PHONE needs a plus sign and the country code, such as +213 550 12 34 56');
+normalizePhone(SUPPORT_PHONE); // a wrong number stops the bot here, and not the customer who asks for help
+const client = new WhatsAppClient({
+  accessToken: env('WHATSAPP_TOKEN'),
+  phoneNumberId: env('WHATSAPP_PHONE_NUMBER_ID'),
+  maxRetries: 3
+});
+
+const DISHES = [
+  { id: 'couscous', title: 'كسكسي بالخضر', description: '600 دج' },
+  { id: 'chorba', title: 'شوربة فريك', description: '250 دج' },
+  { id: 'mhajeb', title: 'محاجب', description: '100 دج' }
+];
+
+// The first rule that matches wins, so a customer who asks for a person comes first.
+const route = createKeywordRouter([
+  // Without "مشكل": a customer who writes "ماشي مشكل" has no problem.
+  { id: 'support', keywords: ['موظف', 'موظفة'], attachedLetters: true },
+  // attachedLetters: also "القائمة" and "بالسعر".
+  { id: 'menu', keywords: ['قائمة', 'منيو', 'سعر', 'أسعار', 'واش عندكم', 'ماذا لديكم', 'menu'], attachedLetters: true },
+  { id: 'hours', keywords: ['ساعات العمل', 'متى تفتحون', 'وقتاش تفتحو'] }
+]);
+
+/**
+ * The open order of each customer, with the last dish they chose. This and what comes below is only in memory:
+ * use a database in production.
+ * @type {Map<string, { id: string, dish: string }>}
+ */
+const orders = new Map();
+
+/**
+ * @param {string} to
+ * @param {string} user
+ * @param {import('waseel').IncomingMessage} message
+ */
+async function answer(to, user, message) {
+  // What the customer wants, written or tapped.
+  let wish = message.type === 'text' ? route(message.body)?.rule.id : undefined;
+  if (message.type === 'interactive') wish = message.reply.id;
+
+  const order = orders.get(user);
+  if (message.type === 'location' && order !== undefined) {
+    orders.delete(user);
+    console.log('new order:', order.id, order.dish, message.latitude, message.longitude); // tell your kitchen here
+    // Every status of this message brings the order number back, so a failure can be matched to the order.
+    await client.sendText(to, `استلمنا طلبك: ${order.dish}. سنوصله إلى موقعك.`, { callbackData: order.id });
+    return;
+  }
+  const dish = DISHES.find(({ id }) => id === wish);
+  if (dish !== undefined) {
+    orders.set(user, { id: randomUUID(), dish: dish.title });
+    await client.sendLocationRequest(to, { body: `طلبك الآن: ${dish.title}، ${dish.description}. أين نوصله؟` });
+    return;
+  }
+  switch (wish) {
+    case 'menu':
+      await client.sendList(to, { body: 'ماذا تطلب اليوم؟', buttonText: 'القائمة', sections: [{ rows: DISHES }] });
+      return;
+    case 'hours':
+      await client.sendText(to, 'نفتح كل يوم من 11 صباحا إلى 10 ليلا.');
+      return;
+    case 'support':
+      await client.sendContacts(to, {
+        contacts: [{ formattedName: 'خدمة الزبائن', phones: [{ phone: SUPPORT_PHONE, waId: SUPPORT_PHONE }] }]
+      });
+      return;
+    default:
+      await client.sendButtons(to, {
+        body: `أهلا${message.contactName ? ` ${message.contactName}` : ''}! كيف نساعدك؟`,
+        buttons: [
+          { id: 'menu', title: 'القائمة' },
+          { id: 'hours', title: 'ساعات العمل' },
+          { id: 'support', title: 'التحدث مع موظف' }
+        ]
+      });
+  }
+}
+
+/** @param {unknown} err */
+const report = (err) => console.error(err instanceof Error ? err.message : err);
+
+/**
+ * Ids of the last messages: a webhook can be delivered more than once.
+ * @type {Set<string>}
+ */
+const seen = new Set();
+/**
+ * The last job of each customer.
+ * @type {Map<string, Promise<void>>}
+ */
+const jobs = new Map();
+
+/**
+ * The messages of one customer are answered in order, and those of different customers side by side.
+ * @param {import('waseel').IncomingMessage} message
+ */
+function handle(message) {
+  if (seen.has(message.id)) return;
+  seen.add(message.id);
+  if (seen.size > 10_000) seen.delete(/** @type {string} */ (seen.values().next().value));
+
+  const to = message.from ?? message.userId; // a customer with a username can hide their number
+  const user = message.userId ?? message.from; // Meta advises to recognize people by the user id
+  if (to === undefined || user === undefined || message.groupId !== undefined) return;
+  if (message.type === 'reaction' || message.type === 'system') return;
+  // After an outage Meta delivers old webhooks too. When 24 hours have passed, only a template can be sent.
+  if (!isWithinServiceWindow(message.timestamp)) return;
+
+  const job = (jobs.get(user) ?? Promise.resolve()).then(() => answer(to, user, message)).catch(report);
+  jobs.set(user, job);
+  void job.then(() => jobs.get(user) === job && jobs.delete(user));
+}
+
+const MAX_BODY_BYTES = 4 * 1024 * 1024; // Meta's webhooks can be up to 3 MB
+
+const server = createServer(async (req, res) => {
+  // Keep everything inside the try: an error that escapes an async handler stops the process.
+  try {
+    const url = new URL(`http://localhost${req.url}`);
+    if (url.pathname !== '/webhook') return void res.writeHead(404).end();
+    if (req.method === 'GET') {
+      const challenge = verifySubscription(url.searchParams, VERIFY_TOKEN);
+      return void res.writeHead(200, { 'Content-Type': 'text/plain' }).end(challenge);
+    }
+
+    // One buffer: a list of chunks can take hundreds of times the size of the body.
+    const buffer = Buffer.allocUnsafe(MAX_BODY_BYTES);
+    let size = 0;
+    for await (const chunk of req) {
+      if (size + chunk.length > MAX_BODY_BYTES) return void res.writeHead(413, { Connection: 'close' }).end();
+      size += chunk.copy(buffer, size);
+    }
+    const events = verifyWebhook({ body: buffer.subarray(0, size), headers: req.headers }, APP_SECRET);
+    res.writeHead(200).end(); // answer quickly, then work
+
+    for (const { status, callbackData, id, errors } of events.statuses) {
+      if (status === 'failed') console.error('not delivered:', callbackData ?? id, errors);
+    }
+    for (const error of events.errors) console.error(error.code, error.title, error.details);
+    events.messages.forEach(handle);
+  } catch (err) {
+    report(err);
+    if (!res.headersSent) res.writeHead(err instanceof WebhookVerificationError ? 401 : 500).end();
+  }
+});
+
+server.listen(Number(process.env.PORT || 3000), () => {
+  const address = server.address();
+  console.log(`listening on port ${typeof address === 'object' ? address?.port : address}`);
+});
+// Stop taking webhooks, and end when the answers that have started are sent.
+for (const signal of ['SIGINT', 'SIGTERM']) process.once(signal, () => server.close());

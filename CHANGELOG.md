@@ -9,6 +9,7 @@ First release. Not published to npm yet, and not yet tested against a live Whats
 - `callbackData` on every message but a reaction: a text of yours that comes back in each status of the message.
 - `identityKeyHash` on the same messages, for a number with Meta's identity change check: the message is delivered only if the user has not changed identity.
 - `maxRetries`, off by default: sends a message again when Meta refused it because it came too fast (codes `130429` and `131056`), after the waits that Meta advises. No other failure is sent again, because the customer could get the message twice.
+- `messagingAccountId`, a client option that names the Messaging account that pays, when the token reaches more than one. The result of a send has a `messageStatus` when Meta holds a template back.
 - Media: `uploadMedia()`, `getMedia()`, `downloadMedia()` and `deleteMedia()`. `downloadMedia()` takes an incoming message as it is, gets a new address when the one in the message has expired, and stops at `maxBytes`.
 - Templates: `listTemplates()` goes through the templates of an account with their status, quality and rejection reason, and `getTemplate()` reads one.
 - Webhooks: `verifySubscription()` for the verification request, `verifySignature()` for `X-Hub-Signature-256`, `parseWebhook()` for incoming messages and statuses, and `verifyWebhook()` which does the signature check and the parsing on the same raw body. They take plain objects, as Node and Express give them, also when a framework types the query with an interface, or the `Headers`, `URLSearchParams` and `ArrayBuffer` of a Fetch request. A blank secret or token is a configuration error, never a pass. Messages also carry the group they were written in, whether they were forwarded, and the ad or catalog product they came from, and statuses of a group message say which participant they are about.
@@ -19,4 +20,4 @@ First release. Not published to npm yet, and not yet tested against a live Whats
 - Zero runtime dependencies. Requests are never redirected, so the access token is sent only to the Graph API host (or the `baseUrl` you set) and, for downloads, to Meta's media host or one you list in `mediaHosts`.
 - A complete bot in Arabic in `examples/bot.js`: it shows a menu, takes an order and asks where to deliver it.
 - Documentation in English and in Arabic (`README.ar.md`).
-- Not included: creating or changing templates, the Marketing Messages API, Flows, catalog and commerce.
+- Not included: sending to groups, creating or changing templates, the Marketing Messages API, Flows, catalog and commerce.

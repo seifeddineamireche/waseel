@@ -45,7 +45,7 @@ npm run build
 npm does not let you change the README or the changelog of a version once it is published, so first:
 
 1. In `CHANGELOG.md`, put the date in place of `(unreleased)`.
-2. For the first release, in `README.md` and `README.ar.md`, make the Install section start with `npm install waseel`, and remove "not on npm yet" there and under Limits. The first lines of `CHANGELOG.md` say it too.
+2. For the first release, in `README.md` and `README.ar.md`, make the Install section start with `npm install waseel`, and remove "not on npm yet" there and under Limits. The first lines of `CHANGELOG.md` and of `SECURITY.md` say it too.
 3. Look at the list of files from `npm pack --dry-run`, then run `npm publish`, which first runs the type check, the tests and the build.
 4. Tag the commit with the version, such as `v0.1.0`, and push the tag.
 

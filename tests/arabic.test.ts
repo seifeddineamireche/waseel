@@ -22,6 +22,14 @@ test('normalizeArabic: folds ى ة ؤ ئ', () => {
   assert.equal(normalizeArabic('رئيس'), 'رييس');
 });
 
+test('normalizeArabic: folds the letters that Urdu and Kurdish keyboards type for ه and ك', () => {
+  const route = createKeywordRouter([{ id: 'city', keywords: ['مكة'] }, { id: 'today', keywords: ['هذا اليوم'] }]);
+  for (const text of ['مکہ', 'مکۃ', 'مڪة', 'مكە', 'مكۀ', 'مكۂ']) assert.equal(route(text)?.rule.id, 'city', text);
+  for (const text of ['ہذا الیوم', 'ەذا اليوم']) assert.equal(route(text)?.rule.id, 'today', text);
+  // Presentation forms, as in text copied from a PDF, become these letters first.
+  assert.equal(normalizeArabic('\uFBA6\uFBA4'), normalizeArabic('هه'));
+});
+
 test('normalizeArabic: folds the Persian ی and ک that some keyboards type', () => {
   assert.equal(normalizeArabic('فی کم'), normalizeArabic('في كم'));
   const route = createKeywordRouter([{ id: 'price', keywords: ['كم'] }]);

@@ -195,7 +195,7 @@ await client.markAsRead(incomingMessageId, { typingIndicator: true });
   - `sendContactRequest`, which asks a user with a username for their phone number. The answer is an incoming message of type `contacts`, with a card whose `origin` is `contact_request`;
   - `sendContacts`: only `formattedName` is required. A phone with its `waId` gets a button to write to that contact, and one without it a button to invite them to WhatsApp;
   - `sendReaction` and `markAsRead`, which returns nothing and also marks the earlier messages of the chat.
-- Every send returns `{ messageId, waId, raw }`, and for some templates `messageStatus`, which says when Meta holds the message back to judge a new template. Match `messageId` with the `id` in `events.statuses` to follow the delivery.
+- Every send returns `{ messageId, waId, raw }`, and for some templates `messageStatus`, which says whether Meta holds the message back to judge a new template. Match `messageId` with the `id` in `events.statuses` to follow the delivery.
 - Pass `replyTo` with a message id to send a message as a reply: in the third argument of `sendText` and `sendTemplate`, and in the input object of the others. WhatsApp does not show the quoted message above a template, and a reaction cannot be a reply.
 - Pass `callbackData` in the same place to attach a text of yours, such as an order number. Every status of the message brings it back as `callbackData`. It can have up to 512 characters.
 - `to` is a phone number or a user id:
@@ -210,7 +210,7 @@ await client.markAsRead(incomingMessageId, { typingIndicator: true });
   - a refusal can also arrive later, as a `failed` status with the same codes. That one is yours to handle;
   - with 5, the promise of a send can stay pending for 11 and a half minutes, plus the requests. So answer a webhook before you send, and do not make other customers wait for that send. A message that waits is only in memory, and is lost when the process ends;
   - a message that you send later can go out before one that waits, unless you await each send to a user before the next. `markAsRead` is sent again in the same way.
-- Meta [does not promise](https://developers.facebook.com/documentation/business-messaging/whatsapp/messages/send-messages#delivery-sequence-of-multiple-messages) that messages arrive in the order you send them. Where the order matters, wait for the `delivered` status of one message before you send the next.
+- Meta [does not promise](https://developers.facebook.com/documentation/business-messaging/whatsapp/messages/send-messages#delivery-sequence-of-multiple-messages) that messages arrive in the order you send them. Where the order matters, wait for the `delivered` or `read` status of one message before you send the next.
 - If your token reaches more than one Messaging account of the number, set `messagingAccountId` in the client options, so that Meta [charges the right one](https://developers.facebook.com/documentation/business-messaging/whatsapp/account-model-evolution/messaging). Leave it out otherwise.
 - The client never returns a fake result: a 2xx answer without a message id throws `WhatsAppApiError`. The access token is kept in a private field and never appears in errors, results or `JSON.stringify(client)`, even when the answer quotes it.
 
@@ -236,7 +236,7 @@ if (message.type === 'image') {
 
 - `downloadMedia` takes an incoming image, video, audio, document or sticker message, or the id of a file of the client's own number. Meta keeps incoming files for 7 days. The address in a message works for 5 minutes, and after that waseel asks for a new one.
 - If you turned on Meta's [No Storage](https://developers.facebook.com/documentation/business-messaging/whatsapp/no-storage) setting, Meta keeps uploads and incoming files for 1 hour only.
-- The file is held in memory. One larger than `maxBytes` is refused while it arrives. The default is 100 MB, the largest file that Meta passes on. When a user sends a larger one you get the error code `131052` instead, in the `errors` of an `unsupported` message, so that you can tell them.
+- The file is held in memory. One larger than `maxBytes` is refused while it arrives. The default is 100 MB, the largest file that Meta passes on. When a user sends a larger one, the webhook brings the error code `131052` instead of the file, so that you can tell them.
 - The type, the content and the `filename` of an incoming file are chosen by its sender. Never use `filename` as a path on your server.
 - The access token goes with every download, so waseel only contacts `lookaside.fbsbx.com`, the media host in Meta's documentation, and the host of a `baseUrl` that you set. For a file anywhere else, even on the Graph API itself, it throws a `ConfigurationError` that names the host. If you trust that host, list it in the client option `mediaHosts`.
 - An upload over Meta's size for its type is refused before it starts: 5 MB for an image, 16 MB for audio and video, 100 MB for anything else.
@@ -295,7 +295,7 @@ for await (const { name, language, status } of client.listTemplates({ messagingA
   - A national number with a leading `0` needs `defaultCountryCode`.
   - A national number typed without its `0`, such as `550123456`, looks like an international one. To accept it, say how long your national numbers are: `{ defaultCountryCode: '213', nationalNumberLength: 9 }`. Do the same where national numbers never have a `0` (Tunisia, Qatar, Kuwait, Bahrain, Oman, Spain) or are dialled with an `8` in front (Russia, Kazakhstan, Belarus, Turkmenistan).
   - A `0` left after the country code, as in `+213 0550123456`, is dropped where it is only dialled inside the country, and kept where it is part of the number (Italian landlines, Côte d'Ivoire).
-- `normalizeArabic(text)` removes diacritics, tatweel and emoji, folds alef, yeh and teh marbuta variants and the Persian ی and ک, converts Arabic-Indic and Persian digits to 0-9, lower-cases Latin letters and turns punctuation into spaces.
+- `normalizeArabic(text)` removes diacritics, tatweel and emoji, folds the variants of alef, yeh and teh marbuta and the letters that Persian, Urdu and Kurdish keyboards type for ي, ك and ه (such as ی, ک and ہ), converts Arabic-Indic and Persian digits to 0-9, lower-cases Latin letters and turns punctuation into spaces.
 - `matchKeywords(text, rules)` and `createKeywordRouter(rules)` normalize both sides and return the first matching rule. A rule matches whole words by default, so a keyword never matches inside another word. `match: 'exact'` and `'prefix'` are also available. waseel ships no keyword lists.
 - Arabic writes some letters attached to the next word, so "السعر" and "بالسعر" do not match the keyword "سعر". Set `attachedLetters: true` on a rule to match it after و, ف, ب, ل and ال as well. It cannot tell an attached letter from the first letter of another word: "كرة" (ball) also matches "بكرة" (tomorrow). So use it only for a keyword that does not become another word that way, and list the forms yourself for the others.
 - Leave `attachedLetters` off for the question word "كم": as a whole word it is not in the greeting "مرحبا بكم". The keyword "بكم" is in it. In a rule for "بكم", `match: 'prefix'` keeps that greeting out, but then a question that comes after another greeting is missed, as in "السلام عليكم بكم هذا".
@@ -315,7 +315,7 @@ A `status` of `0` does not prove that the message was not sent: the request may 
 
 A send that succeeds means that Meta accepted the message, not that it was delivered. It can still fail later: Meta then sends a webhook with the status `failed`, whose `id` is the `messageId` of the send and whose `errors` say why. Watch `events.statuses` for it.
 
-For a message that Meta could not deliver in time, [no status may come at all](https://developers.facebook.com/documentation/business-messaging/whatsapp/messages/send-messages#message-time-to-live-ttl): after 30 days, or 10 minutes for an authentication template, Meta drops it. If you have no `delivered` by then, take it as lost.
+For a message that Meta could not deliver in time, [no status may come at all](https://developers.facebook.com/documentation/business-messaging/whatsapp/messages/send-messages#message-time-to-live-ttl): after 30 days by default, or 10 minutes for an authentication template, Meta drops it. If neither `delivered` nor `read` has come by then, take it as lost.
 
 ## Security
 

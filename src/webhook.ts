@@ -74,8 +74,7 @@ export interface IncomingMessageBase {
    */
   id: string;
   /**
-   * Phone number of the sender, as received. Meta's sample payloads have only digits, but most of its tables
-   * show a plus sign too, so give it to normalizePhone() before you compare or store it.
+   * Phone number of the sender, as received (digits, with no plus sign, in Meta's sample payloads).
    * Undefined when the user has a username and the phone number is not shared; see `userId`.
    * In a group it is the participant who wrote the message; see `groupId`.
    */
@@ -286,7 +285,7 @@ export interface MessageStatusEvent {
    * message sent to a group also by participant (`participantUserId`, or `participantId`).
    *
    * An update about a payment is a status too, with an id of its own and a `status` such as `captured`. Its
-   * `raw.type` is `payment`: https://developers.facebook.com/documentation/business-messaging/whatsapp/payments/payments-in/pg
+   * `raw.type` is `payment`, and `raw.payment.reference_id` names the order: https://developers.facebook.com/documentation/business-messaging/whatsapp/payments/payments-in/pg
    */
   id: string;
   /**

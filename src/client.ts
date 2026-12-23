@@ -122,8 +122,8 @@ export interface WhatsAppClientOptions extends FetchOptions {
 
 /**
  * Meta accepted the message. That does not mean it was delivered: delivery, or a failure with its
- * reason, arrives later in a webhook, as a status with this message id. A message that could not be
- * delivered for 30 days (10 minutes for an authentication template) is dropped, perhaps without a status:
+ * reason, arrives later in a webhook, as a status with this message id. A message that could not be delivered
+ * in time (by default 30 days, or 10 minutes for an authentication template) is dropped, perhaps without a status:
  * https://developers.facebook.com/documentation/business-messaging/whatsapp/messages/send-messages#message-time-to-live-ttl
  */
 export interface SendResult {

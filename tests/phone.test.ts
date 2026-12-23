@@ -36,6 +36,7 @@ test('normalizePhone: a number that a spreadsheet saved as a decimal is refused,
   assert.equal(normalizePhone('+33 1.23.45.67.00'), '33123456700');
   assert.equal(normalizePhone('01 23 45 67.00', { defaultCountryCode: '33' }), '33123456700');
   assert.equal(normalizePhone('966.501.234.500'), '966501234500');
+  assert.equal(normalizePhone('+49 89 1234567.01'), '4989123456701');
 });
 
 test('normalizePhone: Arabic-Indic digits', () => {

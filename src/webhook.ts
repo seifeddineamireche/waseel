@@ -30,7 +30,7 @@ export interface WebhookErrorDetail {
   message: string | undefined;
   /** `error_data.details`. */
   details: string | undefined;
-  /** Link to the error code documentation. Not present on every error. */
+  /** Link to the error code documentation, often only its path on developers.facebook.com. Not present on every error. */
   href: string | undefined;
 }
 
@@ -75,7 +75,10 @@ export interface IncomingMessageBase {
    * In a group it is the participant who wrote the message; see `groupId`.
    */
   from: string | undefined;
-  /** Business-scoped user id (`from_user_id`). Meta advises identifying users by this id. */
+  /**
+   * Business-scoped user id (`from_user_id`). Meta advises identifying users by this id. It changes when
+   * the user changes their phone number: a `system` message then gives the old and the new one.
+   */
   userId: string | undefined;
   /**
    * WhatsApp id (`wa_id`) of the matching entry of `contacts`. Meta notes that it may differ from the
@@ -98,6 +101,12 @@ export interface IncomingMessageBase {
   contactName: string | undefined;
   /** `profile.username` of that entry, for a user who has a username. */
   username: string | undefined;
+  /**
+   * `identity_key_hash` of that entry, only when the identity change check is on for your number. It
+   * changes when the user registers WhatsApp again, for example on a new phone.
+   * https://developers.facebook.com/documentation/business-messaging/whatsapp/business-phone-numbers/phone-numbers
+   */
+  identityKeyHash: string | undefined;
   /** `context.id`: the message this one replies to or answers (interactive replies, quick replies). */
   replyTo: string | undefined;
   /** True when the user forwarded this message (`context.forwarded` or `context.frequently_forwarded`). */
@@ -165,6 +174,11 @@ export interface IncomingLocationMessage extends IncomingMessageBase {
 
 /** One shared contact card (`messages[].contacts[]`). Every property may be missing. */
 export interface SharedContactCard {
+  /**
+   * `contact_request`: the user shared their own number with the button of a contact request. `other`: any
+   * card, which can be of someone else.
+   */
+  origin: string | undefined;
   formattedName: string | undefined;
   firstName: string | undefined;
   lastName: string | undefined;
@@ -211,13 +225,21 @@ export interface IncomingOrderMessage extends IncomingMessageBase {
   items: { productRetailerId: string | undefined; quantity: number | undefined; itemPrice: number | undefined; currency: string | undefined }[];
 }
 
+/**
+ * A user changed their phone number or their user id. Replace what you stored for them: `from` is the
+ * old number, and `userId`, `waId` and `contactName` are undefined because Meta sends no contact here.
+ * https://developers.facebook.com/documentation/business-messaging/whatsapp/webhooks/reference/messages/system
+ */
 export interface IncomingSystemMessage extends IncomingMessageBase {
   type: 'system';
   body: string | undefined;
   /** `user_changed_number`, `user_changed_user_id` or another value, kept as received. */
   systemType: string | undefined;
+  /** The new number (`wa_id`), for `user_changed_number` only. */
   newWaId: string | undefined;
+  /** The user id from now on. */
   newUserId: string | undefined;
+  /** The user id you know them by, when Meta can tell. */
   previousUserId: string | undefined;
 }
 
@@ -270,6 +292,10 @@ export interface MessageStatusEvent {
   participantId: string | undefined;
   /** For a group message, the user id of that participant. */
   participantUserId: string | undefined;
+  /** `profile.name` of the recipient, or of that participant, when the webhook lists them in `contacts`. */
+  contactName: string | undefined;
+  /** `profile.username` of the same entry. Meta gives it on `delivered` and `read` only. */
+  username: string | undefined;
   /**
    * `sent`, `delivered`, `read`, `played` (a voice message), `failed`, or another string kept as
    * received. Statuses can arrive out of order: keep the one furthest along, and never replace
@@ -431,6 +457,7 @@ function contactCard(c: Rec): SharedContactCard {
   const name = sub(c, 'name');
   const org = sub(c, 'org');
   return {
+    origin: str(get(c, 'origin')),
     formattedName: name ? str(get(name, 'formatted_name')) : undefined,
     firstName: name ? str(get(name, 'first_name')) : undefined,
     lastName: name ? str(get(name, 'last_name')) : undefined,
@@ -471,6 +498,7 @@ function parseMessage(m: Rec, ctx: ValueContext): IncomingMessage | string {
     displayPhoneNumber: ctx.displayPhoneNumber,
     contactName: str(get(profile, 'name')),
     username: str(get(profile, 'username')),
+    identityKeyHash: str(get(contact, 'identity_key_hash')),
     replyTo: str(get(context, 'id')),
     forwarded: frequentlyForwarded || get(context, 'forwarded') === true,
     frequentlyForwarded,
@@ -602,17 +630,26 @@ function parseStatus(s: Rec, ctx: ValueContext): MessageStatusEvent | string {
   if (status === undefined || status === '') return 'status has no status string';
   const timestamp = epoch(get(s, 'timestamp'));
   if (timestamp === undefined) return 'status has no valid timestamp';
+  const recipientId = str(get(s, 'recipient_id'));
+  const recipientUserId = str(get(s, 'recipient_user_id'));
+  const participantId = str(get(s, 'recipient_participant_id'));
+  const participantUserId = str(get(s, 'recipient_participant_user_id'));
+  const contact =
+    ctx.byUserId.get(participantUserId ?? recipientUserId ?? '') ?? ctx.byWaId.get(participantId ?? recipientId ?? '');
+  const profile = sub(contact ?? {}, 'profile') ?? {};
   const conv = sub(s, 'conversation');
   const origin = conv ? sub(conv, 'origin') : undefined;
   // Meta's examples of group statuses that cover several participants put `pricing` in `conversation`.
   const pricing = sub(s, 'pricing') ?? (conv ? sub(conv, 'pricing') : undefined);
   return {
     id,
-    recipientId: str(get(s, 'recipient_id')),
-    recipientUserId: str(get(s, 'recipient_user_id')),
+    recipientId,
+    recipientUserId,
     recipientType: str(get(s, 'recipient_type')),
-    participantId: str(get(s, 'recipient_participant_id')),
-    participantUserId: str(get(s, 'recipient_participant_user_id')),
+    participantId,
+    participantUserId,
+    contactName: str(get(profile, 'name')),
+    username: str(get(profile, 'username')),
     status,
     timestamp,
     errors: Array.isArray(get(s, 'errors')) ? errorDetails(get(s, 'errors')) : undefined,
@@ -782,6 +819,7 @@ export function verifySubscription(query: Record<string, unknown> | ValueReader,
  *
  * The header is `sha256=` followed by the HMAC-SHA256 of the raw request body, keyed with the app
  * secret, as hex. Pass the body exactly as received (bytes or string), before any JSON parsing.
+ * Spaces and line breaks around the secret are ignored, as a secret read from a file often ends in one.
  * The comparison is constant time. Returns false for a missing or malformed header, and for a body
  * that is neither text nor bytes.
  *
@@ -800,7 +838,7 @@ export function verifySignature(rawBody: RawBody, signatureHeader: string | unde
   if (!match || match[1] === undefined) return false;
   const body = bodyBytes(rawBody);
   if (body === undefined) return false;
-  const expected = createHmac('sha256', appSecret).update(body).digest('hex');
+  const expected = createHmac('sha256', appSecret.trim()).update(body).digest('hex');
   return safeEqual(match[1].toLowerCase(), expected);
 }
 

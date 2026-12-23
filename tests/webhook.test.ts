@@ -140,6 +140,12 @@ test('verifySignature accepts a correct signature over bytes, including non-ASCI
   assert.equal(verifySignature(body, sign(bytes), SECRET), true);
 });
 
+test('verifySignature ignores a line break after the secret, as in a secret read from a file', () => {
+  const body = '{"object":"whatsapp_business_account","entry":[]}';
+  for (const secret of [`${SECRET}\n`, ` ${SECRET}\r\n`]) assert.equal(verifySignature(body, sign(body), secret), true);
+  assert.equal(verifySignature(body, sign(body), `${SECRET} x`), false);
+});
+
 test('verifySignature rejects a tampered body', () => {
   const body = '{"a":1}';
   assert.equal(verifySignature('{"a":2}', sign(body), SECRET), false);
@@ -493,19 +499,43 @@ test('contacts message', () => {
               name: { formatted_name: 'Barbara J Johnson', first_name: 'Barbara', last_name: 'Johnson' },
               org: { company: 'Acme' },
               phones: [{ phone: '+1 (650) 555-1234', wa_id: '16505551234', type: 'MOBILE' }],
-              emails: [{ email: 'b@example.com', type: 'WORK' }]
+              emails: [{ email: 'b@example.com', type: 'WORK' }],
+              urls: [{ url: 'https://example.com', type: 'HOME' }],
+              birthday: '1990-01-23',
+              origin: 'other'
             },
-            'junk'
+            'junk',
+            { origin: 'contact_request', phones: [{ wa_id: USER }] }
           ]
         })
       )
     ),
     'contacts'
   );
-  assert.equal(m.contacts.length, 1);
-  assert.equal(m.contacts[0]?.formattedName, 'Barbara J Johnson');
-  assert.equal(m.contacts[0]?.company, 'Acme');
-  assert.deepEqual(m.contacts[0]?.phones, [{ phone: '+1 (650) 555-1234', waId: '16505551234', type: 'MOBILE' }]);
+  assert.deepEqual(m.contacts.map(({ raw: _, ...card }) => card), [
+    {
+      origin: 'other',
+      formattedName: 'Barbara J Johnson',
+      firstName: 'Barbara',
+      lastName: 'Johnson',
+      birthday: '1990-01-23',
+      company: 'Acme',
+      phones: [{ phone: '+1 (650) 555-1234', waId: '16505551234', type: 'MOBILE' }],
+      emails: [{ email: 'b@example.com', type: 'WORK' }],
+      urls: [{ url: 'https://example.com', type: 'HOME' }]
+    },
+    {
+      origin: 'contact_request',
+      formattedName: undefined,
+      firstName: undefined,
+      lastName: undefined,
+      birthday: undefined,
+      company: undefined,
+      phones: [{ phone: undefined, waId: USER, type: undefined }],
+      emails: [],
+      urls: []
+    }
+  ]);
 });
 
 test('order message', () => {
@@ -617,6 +647,13 @@ test('the user id decides which contact a message belongs to, and the username i
   assert.deepEqual([m.contactName, m.username, m.waId], ['Bruno', 'bruno', '552187654321']);
 });
 
+test('the identity hash of the sender is read from the contact, which raw does not include', () => {
+  const value = { messages: [{ from: USER, id: 'wamid.1', timestamp: '1504902988', type: 'text', text: { body: 'hi' } }] };
+  const contact = { profile: { name: 'Sheena Nelson' }, wa_id: USER, identity_key_hash: 'DF2lS5v2W6x=' };
+  assert.equal(only(parseWebhook(envelope({ ...value, contacts: [contact] }))).identityKeyHash, 'DF2lS5v2W6x=');
+  assert.equal(only(parseWebhook(incoming({ type: 'text', text: { body: 'hi' } }))).identityKeyHash, undefined);
+});
+
 test('the only contact of the only message is its sender, even when from and wa_id differ', () => {
   // https://developers.facebook.com/documentation/business-messaging/whatsapp/get-started
   const contact = { profile: { name: 'Jessica Laverdetman' }, wa_id: '13557825698' };
@@ -720,6 +757,31 @@ test('group statuses say which participant they are about', () => {
   assert.equal(events.statuses[0]?.pricing?.subtype, 'free_tier');
   const person = parseWebhook(status({ status: 'read' })).statuses[0];
   assert.deepEqual([person?.recipientType, person?.participantId, person?.participantUserId], [undefined, undefined, undefined]);
+});
+
+test('a status takes the name and username of its own recipient or participant', () => {
+  const contacts = [
+    { profile: { name: 'Pablo M.', username: 'pablomorales' }, user_id: 'US.1' },
+    { profile: { name: 'Sheena Nelson' }, wa_id: USER, user_id: 'US.2' }
+  ];
+  const base = { status: 'delivered', timestamp: '1750030073' };
+  const { statuses } = parseWebhook(
+    envelope({
+      contacts,
+      statuses: [
+        { ...base, id: 'wamid.A', recipient_user_id: 'US.1' },
+        { ...base, id: 'wamid.B', recipient_id: USER },
+        { ...base, id: 'wamid.C', recipient_id: 'GROUP', recipient_type: 'group', recipient_participant_user_id: 'US.2' },
+        { ...base, id: 'wamid.D', recipient_id: '15550000000', recipient_user_id: 'US.9' }
+      ]
+    })
+  );
+  assert.deepEqual(statuses.map((s) => [s.id, s.contactName, s.username]), [
+    ['wamid.A', 'Pablo M.', 'pablomorales'],
+    ['wamid.B', 'Sheena Nelson', undefined],
+    ['wamid.C', 'Sheena Nelson', undefined],
+    ['wamid.D', undefined, undefined]
+  ]);
 });
 
 test('status sent with conversation and pricing', () => {

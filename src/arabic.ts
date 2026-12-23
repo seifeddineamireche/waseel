@@ -6,7 +6,8 @@ const ISOLATED_MARKS_RX = /[\uFC5E-\uFC63\uFE70-\uFE7F]/g;
 // Marks after the first 30 on one letter. NFKC sorts the marks of a letter, and a long run of them
 // can block the process. 30 is the limit of Unicode's Stream-Safe Text Format:
 // https://www.unicode.org/reports/tr15/#Stream_Safe_Text_Format
-const EXCESS_MARKS_RX = /(\p{M}{30})\p{M}+/gu;
+// U+FF9E and U+FF9F, the halfwidth Japanese sound marks, count as letters until NFKC makes them marks.
+const EXCESS_MARKS_RX = /([\p{M}\uFF9E\uFF9F]{30})[\p{M}\uFF9E\uFF9F]+/gu;
 // Every Arabic combining mark (diacritics and Quranic signs), tatweel U+0640, and the small waw and
 // yeh of Quranic text, U+06E5 and U+06E6.
 const MARKS_RX = /[\u0640\u06E5\u06E6]|(?=\p{Script_Extensions=Arabic})\p{M}/gu;
@@ -118,9 +119,10 @@ function prepareKeyword(raw: string): PreparedKeyword {
 /** Whether `word` is `keyword`, alone or with attached letters in front (see KeywordRule.attachedLetters). */
 function isWordWithAttachedLetters(word: string, keyword: string, hasArticle: boolean): boolean {
   if (word.endsWith(keyword) && ATTACHED_RX.test(word.slice(0, word.length - keyword.length))) return true;
-  if (!hasArticle) return false;
   // A keyword with its article drops the ا after ل: للسعر. Before another ل one is dropped too: للبن, لله.
   const noun = keyword.slice(2);
+  // No noun has a single letter: this is a word like آلة or آلي, typed without its hamza or madda.
+  if (!hasArticle || noun.length < 2) return false;
   const joined = (noun.startsWith('\u0644') ? '\u0644' : '\u0644\u0644') + noun;
   return word.endsWith(joined) && ATTACHED_CONJUNCTION_RX.test(word.slice(0, word.length - joined.length));
 }

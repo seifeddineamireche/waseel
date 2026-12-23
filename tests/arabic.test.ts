@@ -78,6 +78,8 @@ test('normalizeArabic: a long run of diacritics does not block the process', () 
   const text = `م${'\u0651'.repeat(32_768)}${'\u0650'.repeat(32_768)}رحبا`;
   const start = performance.now();
   assert.equal(normalizeArabic(text), 'مرحبا');
+  // These Japanese characters only become marks during normalization.
+  normalizeArabic('\uFF9E\u0650\uFF9F\u0651'.repeat(32_768));
   assert.ok(performance.now() - start < 1000);
   assert.equal(normalizeArabic(`e\u0301 ${'x\u0323\u0301'}`), `\u00e9 ${'x\u0323\u0301'.normalize('NFKC')}`, 'normal accents are kept');
 });
@@ -244,12 +246,23 @@ test('attachedLetters: ل before a word that starts with ل', () => {
 });
 
 test('attachedLetters: أل, إل and آل at the start of a keyword are not the article', () => {
-  for (const [keyword, text] of [['آلة', 'الحمد لله'], ['آلي', 'للي'], ['ألعاب', 'للعاب'], ['ألم', 'للم']] as const) {
+  for (const [keyword, text] of [
+    ['آلة', 'الحمد لله'],
+    ['📞 آلة', 'الحمد لله'],
+    ['آلي', 'للي'],
+    ['ألعاب', 'للعاب'],
+    ['ألم', 'للم'],
+    // Typed without the hamza or the madda, as most people do.
+    ['الة', 'الحمد لله'],
+    ['الي', 'للي'],
+    ['الة قهوة', 'لله قهوة']
+  ] as const) {
     assert.equal(matchKeywords(text, ATTACHED(keyword)), undefined, keyword);
     assert.equal(createKeywordRouter(ATTACHED(keyword))(text), undefined, keyword);
   }
   for (const text of ['آلة', 'للآلة', 'بآلة', 'والآلة', 'الالة']) {
     assert.equal(matchKeywords(text, ATTACHED('آلة'))?.rule.id, 'k', text);
+    assert.equal(matchKeywords(text, ATTACHED('الة'))?.rule.id, 'k', text);
   }
 });
 

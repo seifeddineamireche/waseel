@@ -6,7 +6,7 @@ First release. Not published to npm yet, and not yet tested against a live Whats
 
 - `WhatsAppClient`: send text, template, interactive button and list, media, location and reaction messages, and mark a message as read, through the official WhatsApp Cloud API. Messages are validated against the documented limits before anything is sent.
 - Webhooks: `verifySubscription()` for the verification request, `verifySignature()` for `X-Hub-Signature-256`, `parseWebhook()` for incoming messages and statuses, and `verifyWebhook()` which does the signature check and the parsing on the same raw body. A blank secret or token is a configuration error, never a pass.
-- `normalizePhone()`: digits-only international numbers, with Arabic-Indic and Persian digits accepted.
+- `normalizePhone()`: digits-only international numbers, with Arabic-Indic and Persian digits accepted. A national 0 left after the country code (`+213 0550123456`) is dropped, except in countries where it is part of the number, and `nationalNumberLength` accepts national numbers typed without their 0.
 - `normalizeArabic()`, `matchKeywords()` and `createKeywordRouter()` for keyword matching in Arabic bots.
 - `isWithinServiceWindow()` and `serviceWindowEndsAt()` for the 24-hour customer service window.
 - Typed errors: `ConfigurationError`, `MessageInputError`, `WhatsAppApiError` (with `status`, 0 when there was no response, plus `code`, `subcode` and `fbtraceId`) and `WebhookVerificationError`.

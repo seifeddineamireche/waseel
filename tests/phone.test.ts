@@ -67,3 +67,106 @@ test('normalizePhone: a bracketed trunk 0 after the country code is dropped', ()
 test('normalizePhone: bad defaultCountryCode throws ConfigurationError', () => {
   assert.throws(() => normalizePhone('0501234567', { defaultCountryCode: '+966' }), ConfigurationError);
 });
+
+test('normalizePhone: a trunk 0 left after the country code is dropped', () => {
+  const cases: [string, string][] = [
+    ['+213 0550123456', '213550123456'],
+    ['00213 0550 12 34 56', '213550123456'],
+    ['+٢١٣ ٠٥٥٠ ١٢ ٣٤ ٥٦', '213550123456'],
+    ['+966 050 123 4567', '966501234567'],
+    ['+44 07911 123456', '447911123456'],
+    ['+20 010 1234 5678', '201012345678'],
+    ['+91 09876543210', '919876543210'],
+    ['+966 (0) 050 123 4567', '966501234567']
+  ];
+  for (const [input, expected] of cases) assert.equal(normalizePhone(input), expected, input);
+});
+
+test('normalizePhone: a 0 that is part of the number is kept', () => {
+  const cases: [string, string][] = [
+    ['+39 06 1234 5678', '390612345678'],
+    ['+39 (0)6 1234 5678', '390612345678'],
+    ['+225 07 12 34 56 78', '2250712345678'],
+    ['+225 (0)7 12 34 56 78', '2250712345678'],
+    ['+229 01 97 12 34 56', '2290197123456'],
+    ['+226 07 12 34 56', '22607123456'],
+    ['+242 06 612 3456', '242066123456'],
+    ['+378 0549 123456', '3780549123456']
+  ];
+  for (const [input, expected] of cases) assert.equal(normalizePhone(input), expected, input);
+});
+
+test('normalizePhone: after the country code, only a single 0 is ever dropped', () => {
+  // Some countries have toll-free numbers that start with 00 (Uruguay, Japan), and Rwanda has landlines with 06.
+  assert.equal(normalizePhone('+598 0004 123456'), '5980004123456');
+  assert.equal(normalizePhone('+250 06 123456'), '25006123456');
+});
+
+test('normalizePhone: a bracketed 0 before an Italian 3 could be a landline or a mobile, so it is refused', () => {
+  assert.throws(() => normalizePhone('+39 (0) 347 1234567'), (err: unknown) => {
+    assert.ok(err instanceof MessageInputError);
+    assert.match(err.message, /ambiguous/);
+    return true;
+  });
+  assert.equal(normalizePhone('+39 347 1234567'), '393471234567');
+});
+
+test('normalizePhone: a bracketed 0 after digits marks a country code even without a plus', () => {
+  assert.equal(normalizePhone('966 (0) 50 123 4567'), '966501234567');
+  assert.equal(normalizePhone('966 (0) 50 123 4567', { defaultCountryCode: '213' }), '966501234567');
+  assert.equal(normalizePhone('(0) 50 123 4567', { defaultCountryCode: '966' }), '966501234567');
+});
+
+test('normalizePhone: a national number keeps its 0 where the 0 is part of the number', () => {
+  assert.equal(normalizePhone('06 1234 5678', { defaultCountryCode: '39' }), '390612345678');
+  assert.equal(normalizePhone('07 12 34 56 78', { defaultCountryCode: '225' }), '2250712345678');
+});
+
+test('normalizePhone: nationalNumberLength accepts a national number written without its 0', () => {
+  const dz = { defaultCountryCode: '213', nationalNumberLength: 9 };
+  for (const input of ['550123456', '0550123456', '+213550123456', '213550123456', '00213550123456', '+213 0550123456']) {
+    assert.equal(normalizePhone(input, dz), '213550123456', input);
+  }
+  // A 10-digit Indian number may itself start with 91: only the length tells the two apart.
+  const india = { defaultCountryCode: '91', nationalNumberLength: 10 };
+  assert.equal(normalizePhone('9198765432', india), '919198765432');
+  assert.equal(normalizePhone('919198765432', india), '919198765432');
+});
+
+test('normalizePhone: nationalNumberLength takes several lengths and checks national numbers', () => {
+  const dz = { defaultCountryCode: '213', nationalNumberLength: [8, 9] };
+  assert.equal(normalizePhone('021 30 12 34', dz), '21321301234');
+  assert.equal(normalizePhone('21301234', dz), '21321301234');
+  assert.throws(() => normalizePhone('055012345', { defaultCountryCode: '213', nationalNumberLength: 9 }), /9 digits, got 8/);
+  assert.throws(() => normalizePhone('05501234567', dz), /8 or 9 digits, got 10/);
+  // A number from abroad is not measured against the national length.
+  assert.equal(normalizePhone('+33612345678', dz), '33612345678');
+});
+
+test('normalizePhone: without nationalNumberLength, a national number read as an impossible international one is refused', () => {
+  // 550123456 would be Brazil (55) and then 0123456, and no Brazilian number starts with 0.
+  assert.throws(() => normalizePhone('550123456', { defaultCountryCode: '213' }), (err: unknown) => {
+    assert.ok(err instanceof MessageInputError);
+    assert.match(err.message, /nationalNumberLength/);
+    assert.ok(!err.message.includes('550123456'), 'the error must not repeat the phone number');
+    return true;
+  });
+  assert.throws(() => normalizePhone('2130550123456', { defaultCountryCode: '213' }), /country code 213/);
+});
+
+test('normalizePhone: digits only are taken as they are without defaultCountryCode, so a wa_id never changes', () => {
+  for (const waId of ['966501234567', '16505551234', '5215512345678', '2250712345678', '390612345678']) {
+    assert.equal(normalizePhone(waId), waId);
+  }
+});
+
+test('normalizePhone: bad nationalNumberLength throws ConfigurationError', () => {
+  assert.throws(() => normalizePhone('+213550123456', { nationalNumberLength: 9 }), /needs defaultCountryCode/);
+  for (const bad of [0, 3, 15, 8.5, Number.NaN, [], [9, 0], '9' as unknown as number]) {
+    assert.throws(
+      () => normalizePhone('+213550123456', { defaultCountryCode: '213', nationalNumberLength: bad }),
+      ConfigurationError,
+      JSON.stringify(bad)
+    );
+  }
+});

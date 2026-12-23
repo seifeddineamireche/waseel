@@ -281,6 +281,11 @@ export interface IncomingUnsupportedMessage extends IncomingMessageBase {
    * The original `type` string. For an `interactive` message it is `interactive.type`, such as
    * `nfm_reply` or `call_permission_reply`, and for an `unsupported` message `unsupported.type`, when the
    * payload has them.
+   *
+   * `edit` and `revoke` say that the user changed or deleted an earlier message, whose id is in `raw.edit` or
+   * `raw.revoke`. Meta sends them only for a number that is also used in the WhatsApp Business app:
+   * https://developers.facebook.com/documentation/business-messaging/whatsapp/webhooks/reference/messages/edit
+   * https://developers.facebook.com/documentation/business-messaging/whatsapp/webhooks/reference/messages/revoke
    */
   originalType: string | undefined;
   errors: WebhookErrorDetail[];

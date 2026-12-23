@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
   DEFAULT_TIMEOUT_MS,
-  bodyText,
+  bodyBytes,
   getHeader,
   graphError,
   joinUrl,
@@ -300,10 +300,19 @@ test('getHeader: arrays give the first value, missing gives undefined', () => {
   assert.equal(getHeader({ 'x-a': [] }, 'x-a'), undefined);
 });
 
-test('bodyText: strings pass through and bytes are decoded as UTF-8', () => {
-  assert.equal(bodyText('{"a":1}'), '{"a":1}');
-  assert.equal(bodyText(new TextEncoder().encode('{"name":"سارة"}')), '{"name":"سارة"}');
-  assert.equal(bodyText(Buffer.from('abc')), 'abc');
+test('getHeader: reads a Fetch Headers object', () => {
+  const headers = new Headers({ 'X-Hub-Signature-256': 'sha256=abc' });
+  assert.equal(getHeader(headers, 'x-hub-signature-256'), 'sha256=abc');
+  assert.equal(getHeader(headers, 'x-other'), undefined);
+});
+
+test('bodyBytes: text is encoded as UTF-8, and bytes of any kind are taken as they are', () => {
+  const text = '{"name":"سارة"}';
+  const bytes = new TextEncoder().encode(text);
+  const padded = Buffer.concat([Buffer.from('xx'), bytes, Buffer.from('yy')]);
+  const inputs = [text, bytes, Buffer.from(bytes), padded.subarray(2, 2 + bytes.length), new Uint8Array(bytes).buffer];
+  for (const input of inputs) assert.equal(bodyBytes(input)?.toString('utf8'), text);
+  for (const input of [undefined, null, 7, {}, [1, 2], { length: 3 }, new Date()]) assert.equal(bodyBytes(input), undefined);
 });
 
 test('safeEqual: equal, different, different length, empty and non-ASCII', () => {

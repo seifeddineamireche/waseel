@@ -102,6 +102,24 @@ test('verifySubscription rejects a missing token and a missing challenge', () =>
   );
 });
 
+test('verifySubscription reads a URLSearchParams as well as a plain object', () => {
+  const query = new URLSearchParams({ 'hub.mode': 'subscribe', 'hub.verify_token': 'my-token', 'hub.challenge': '42' });
+  assert.equal(verifySubscription(query, 'my-token'), '42');
+  assert.throws(() => verifySubscription(query, 'other'), WebhookVerificationError);
+});
+
+test('verifySubscription rejects nested values and a missing query, as query parsers can give them', () => {
+  const good = { 'hub.mode': 'subscribe', 'hub.verify_token': 'my-token', 'hub.challenge': '1' };
+  for (const name of ['hub.mode', 'hub.verify_token', 'hub.challenge']) {
+    for (const value of [{ a: 'b' }, [{ a: 'b' }], [], 7]) {
+      assert.throws(() => verifySubscription({ ...good, [name]: value }, 'my-token'), WebhookVerificationError);
+    }
+  }
+  for (const query of [null, undefined]) {
+    assert.throws(() => verifySubscription(query as unknown as Record<string, unknown>, 'my-token'), WebhookVerificationError);
+  }
+});
+
 test('verifySubscription fails closed on a blank verify token', () => {
   const q = { 'hub.mode': 'subscribe', 'hub.verify_token': '', 'hub.challenge': '1' };
   assert.throws(() => verifySubscription(q, ''), ConfigurationError);
@@ -168,6 +186,28 @@ test('verifyWebhook finds the header whatever its case, also as an array', () =>
   const body = JSON.stringify(incoming({ type: 'text', text: { body: 'Hello' } }));
   const events = verifyWebhook({ body: Buffer.from(body), headers: { 'x-hub-signature-256': [sign(body)] } }, SECRET);
   assert.equal(events.messages.length, 1);
+});
+
+test('verifyWebhook takes the parts of a Fetch Request: Headers and an ArrayBuffer', async () => {
+  const body = JSON.stringify(incoming({ type: 'text', text: { body: 'مرحبا' } }));
+  const request = new Request('https://bot.test/webhook', { method: 'POST', body, headers: { 'X-Hub-Signature-256': sign(body) } });
+  const events = verifyWebhook({ body: await request.arrayBuffer(), headers: request.headers }, SECRET);
+  assert.equal(pick(only(events), 'text').body, 'مرحبا');
+});
+
+test('verifyWebhook rejects a body that is not raw, whatever the signature', () => {
+  // A body parser that ran first leaves an object, and a request without a body leaves undefined.
+  const headers = { 'x-hub-signature-256': `sha256=${'0'.repeat(64)}` };
+  for (const body of [undefined, null, {}, { length: 100_000_000 }, [1, 2, 3], 7]) {
+    assert.equal(verifySignature(body as unknown as string, headers['x-hub-signature-256'], SECRET), false);
+    for (const h of [headers, {}]) {
+      assert.throws(() => verifyWebhook({ body: body as unknown as string, headers: h }, SECRET), (err: unknown) => {
+        assert.ok(err instanceof WebhookVerificationError, String(err));
+        assert.match(err.message, /raw text or bytes/);
+        return true;
+      });
+    }
+  }
 });
 
 test('verifyWebhook signs the raw bytes, not a re-serialized body', () => {

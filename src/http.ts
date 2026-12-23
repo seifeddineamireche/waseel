@@ -1,4 +1,5 @@
 import { timingSafeEqual } from 'node:crypto';
+import { types } from 'node:util';
 import { ConfigurationError, WhatsAppApiError } from './errors.js';
 
 export const DEFAULT_TIMEOUT_MS = 30_000;
@@ -109,19 +110,38 @@ export function joinUrl(base: string, path: string): string {
   return `${base.replace(/\/+$/, '')}/${path.replace(/^\/+/, '')}`;
 }
 
+/** Something read with `get(name)`, such as the Fetch `Headers` and `URLSearchParams` objects. */
+export interface ValueReader {
+  get(name: string): string | null;
+}
+
+export function isReader(value: unknown): value is ValueReader {
+  return typeof (value as Partial<ValueReader> | null | undefined)?.get === 'function';
+}
+
+/** Request headers: a plain object, as Node and Express give them, or a Fetch `Headers` object. */
+export type HeadersSource = Record<string, string | string[] | undefined> | ValueReader;
+
 /** Header value by name, without regard to case. The first value when the header repeats. */
-export function getHeader(headers: Record<string, string | string[] | undefined>, name: string): string | undefined {
+export function getHeader(headers: HeadersSource, name: string): string | undefined {
+  if (isReader(headers)) return headers.get(name) ?? undefined;
   const wanted = name.toLowerCase();
-  for (const [key, value] of Object.entries(headers)) {
+  for (const [key, value] of Object.entries(headers ?? {})) {
     if (key.toLowerCase() !== wanted || value === undefined) continue;
     return Array.isArray(value) ? value[0] : value;
   }
   return undefined;
 }
 
-/** The raw body as a UTF-8 string. */
-export function bodyText(body: string | Uint8Array): string {
-  return typeof body === 'string' ? body : Buffer.from(body).toString('utf8');
+/** A request body exactly as received. */
+export type RawBody = string | Uint8Array | ArrayBuffer;
+
+/** The bytes of a raw body, or undefined for anything else, such as a body that was already parsed. */
+export function bodyBytes(body: unknown): Buffer | undefined {
+  if (typeof body === 'string') return Buffer.from(body, 'utf8');
+  if (types.isUint8Array(body)) return Buffer.from(body.buffer, body.byteOffset, body.byteLength);
+  if (types.isAnyArrayBuffer(body)) return Buffer.from(body);
+  return undefined;
 }
 
 /** Constant-time comparison of two strings (for signatures and tokens). */

@@ -99,7 +99,7 @@ createServer(async (req, res) => {
 
     if (req.method === 'GET') {
       // Meta's verification request, sent when you save the webhook URL.
-      const challenge = verifySubscription(Object.fromEntries(url.searchParams), process.env.WHATSAPP_VERIFY_TOKEN!);
+      const challenge = verifySubscription(url.searchParams, process.env.WHATSAPP_VERIFY_TOKEN!);
       return void res.writeHead(200, { 'Content-Type': 'text/plain' }).end(challenge);
     }
 
@@ -175,6 +175,7 @@ Meta calls your webhook URL in two ways:
 - **`verifyWebhook({ body, headers }, appSecret)`** checks `X-Hub-Signature-256`, which is `sha256=` followed by the HMAC-SHA256 of the raw body, keyed with your app secret. It checks this **before** it parses anything. A bad or missing signature throws `WebhookVerificationError`.
   - `verifySignature()` does the check alone.
   - `parseWebhook()` parses a payload you have already verified.
+- `body` must be the raw text or bytes. With Express, use `express.raw({ type: 'application/json' })` on this route, not `express.json()`. `headers` and `query` are plain objects such as Express's `req.headers` and `req.query`, or the `Headers` and `URLSearchParams` of a Fetch request.
 - A blank verify token or app secret throws `ConfigurationError`. The check never passes by default.
 - **Messages:** `events.messages` is a union on `type`, so TypeScript narrows each case:
   - text;

@@ -1,6 +1,6 @@
 export * from './errors.js';
 export { getHeader, safeEqual } from './http.js';
-export type { FetchOptions } from './http.js';
+export type { FetchOptions, HeadersSource, RawBody, ValueReader } from './http.js';
 export * from './phone.js';
 export * from './client.js';
 export * from './webhook.js';

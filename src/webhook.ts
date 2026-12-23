@@ -1,6 +1,7 @@
 import { createHash, createHmac } from 'node:crypto';
 import { ConfigurationError, WebhookVerificationError } from './errors.js';
-import { bodyText, getHeader, safeEqual } from './http.js';
+import { bodyBytes, getHeader, isReader, safeEqual } from './http.js';
+import type { HeadersSource, RawBody, ValueReader } from './http.js';
 
 /*
  * Webhook helpers for the WhatsApp Cloud API.
@@ -613,8 +614,10 @@ export function parseWebhook(payload: unknown): WebhookEvents {
 // Verification
 // ---------------------------------------------------------------------------------------------
 
-function firstValue(v: string | string[] | undefined): string | undefined {
-  return Array.isArray(v) ? v[0] : v;
+/** One query value as text. A query parser can also give arrays and nested objects (`?a[b]=c`). */
+function queryValue(query: Record<string, unknown> | ValueReader, name: string): string | undefined {
+  const value = isReader(query) ? query.get(name) : get(query ?? {}, name);
+  return str(Array.isArray(value) ? value[0] : value);
 }
 
 /**
@@ -624,22 +627,18 @@ function firstValue(v: string | string[] | undefined): string | undefined {
  * `hub.mode` must be `subscribe` and `hub.verify_token` must equal your verify token. Returns the
  * value of `hub.challenge`, which you send back as the response body with status 200. The docs
  * note that PHP rewrites dots to underscores, so `hub_mode` style names are accepted too.
+ * `query` is the parsed query string: a plain object such as Express's `req.query`, or a
+ * `URLSearchParams`.
  *
  * Throws ConfigurationError for a blank verifyToken (fail closed) and WebhookVerificationError
  * for a wrong mode, wrong token or missing challenge.
  */
-export function verifySubscription(
-  query: Record<string, string | string[] | undefined>,
-  verifyToken: string
-): string {
+export function verifySubscription(query: Record<string, unknown> | ValueReader, verifyToken: string): string {
   if (typeof verifyToken !== 'string' || verifyToken.trim() === '') {
     throw new ConfigurationError('verifyToken must not be blank');
   }
-  const pick = (name: string): string | undefined => {
-    const dotted = Object.hasOwn(query, `hub.${name}`) ? query[`hub.${name}`] : undefined;
-    const underscored = Object.hasOwn(query, `hub_${name}`) ? query[`hub_${name}`] : undefined;
-    return firstValue(dotted ?? underscored);
-  };
+  const pick = (name: string): string | undefined =>
+    queryValue(query, `hub.${name}`) ?? queryValue(query, `hub_${name}`);
   if (pick('mode') !== 'subscribe') throw new WebhookVerificationError('hub.mode is not "subscribe"');
   const token = pick('verify_token');
   // Both sides are hashed first so the comparison does not reveal the token length.
@@ -660,7 +659,8 @@ export function verifySubscription(
  *
  * The header is `sha256=` followed by the HMAC-SHA256 of the raw request body, keyed with the app
  * secret, as hex. Pass the body exactly as received (bytes or string), before any JSON parsing.
- * The comparison is constant time. Returns false for a missing or malformed header.
+ * The comparison is constant time. Returns false for a missing or malformed header, and for a body
+ * that is neither text nor bytes.
  *
  * Case: the docs do not state the hex case. Meta sends lowercase; this function also accepts
  * uppercase hex, since it compares the decoded digest and so loses no strength. The `sha256=`
@@ -668,18 +668,15 @@ export function verifySubscription(
  *
  * Throws ConfigurationError for a blank appSecret and never returns true in that case.
  */
-export function verifySignature(
-  rawBody: string | Uint8Array,
-  signatureHeader: string | undefined,
-  appSecret: string
-): boolean {
+export function verifySignature(rawBody: RawBody, signatureHeader: string | undefined, appSecret: string): boolean {
   if (typeof appSecret !== 'string' || appSecret.trim() === '') {
     throw new ConfigurationError('appSecret must not be blank');
   }
   if (typeof signatureHeader !== 'string') return false;
   const match = /^sha256=([0-9a-fA-F]{64})$/.exec(signatureHeader.trim());
   if (!match || match[1] === undefined) return false;
-  const body = typeof rawBody === 'string' ? Buffer.from(rawBody, 'utf8') : Buffer.from(rawBody);
+  const body = bodyBytes(rawBody);
+  if (body === undefined) return false;
   const expected = createHmac('sha256', appSecret).update(body).digest('hex');
   return safeEqual(match[1].toLowerCase(), expected);
 }
@@ -687,22 +684,26 @@ export function verifySignature(
 /**
  * Verifies and parses one event notification (POST) in a single step: checks
  * `X-Hub-Signature-256` against the raw body, runs JSON.parse on that same raw body, then
- * parseWebhook. Throws WebhookVerificationError for a bad or missing signature, a body that is
- * not JSON, or a payload that is not a WhatsApp webhook; ConfigurationError for a blank appSecret.
+ * parseWebhook. Throws WebhookVerificationError for a bad or missing signature, a body that is not
+ * raw text or bytes, a body that is not JSON, or a payload that is not a WhatsApp webhook;
+ * ConfigurationError for a blank appSecret. `headers` is a plain object or a Fetch `Headers` object.
  *
  * Reply 200 quickly. A webhook can arrive more than once; deduplicate by message id.
  */
-export function verifyWebhook(
-  request: { body: string | Uint8Array; headers: Record<string, string | string[] | undefined> },
-  appSecret: string
-): WebhookEvents {
+export function verifyWebhook(request: { body: RawBody; headers: HeadersSource }, appSecret: string): WebhookEvents {
   const signature = getHeader(request.headers, 'x-hub-signature-256');
-  if (!verifySignature(request.body, signature, appSecret)) {
-    throw new WebhookVerificationError('invalid or missing X-Hub-Signature-256');
+  const verified = verifySignature(request.body, signature, appSecret);
+  const body = bodyBytes(request.body);
+  if (body === undefined) {
+    // The usual cause is a JSON body parser that ran first, or a request without a body.
+    throw new WebhookVerificationError(
+      `the webhook body must be the raw text or bytes as received, got ${request.body === null ? 'null' : typeof request.body}`
+    );
   }
+  if (!verified) throw new WebhookVerificationError('invalid or missing X-Hub-Signature-256');
   let payload: unknown;
   try {
-    payload = JSON.parse(bodyText(request.body));
+    payload = JSON.parse(body.toString('utf8'));
   } catch (err) {
     throw new WebhookVerificationError('webhook body is not valid JSON', { cause: err });
   }

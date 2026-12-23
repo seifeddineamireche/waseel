@@ -94,8 +94,10 @@ async function answer(to, user, message) {
   }
   const dish = DISHES.find(({ id }) => id === wish);
   if (dish !== undefined) {
+    if (order !== undefined && message.timestamp < order.from) return; // an older choice that Meta delivers late
     // Until 3 hours from now, and not from the choice: after an outage Meta delivers what came in hours ago.
-    const until = new Date(Date.now() + MAX_ORDER_AGE);
+    // The clock of the server can be behind, so take the later of the two times.
+    const until = new Date(Math.max(Date.now(), message.timestamp.getTime()) + MAX_ORDER_AGE);
     orders.set(user, { id: randomUUID(), dish: dish.title, from: message.timestamp, until });
     await client.sendLocationRequest(to, { body: `طلبك الآن: ${dish.title}، ${dish.description}. أين نوصله؟` });
     return;

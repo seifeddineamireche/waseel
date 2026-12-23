@@ -126,6 +126,25 @@ test('the example bot: takes the location that answers its question, and no olde
   assert.ok(isOrder(await say({ ...location, ...hoursFromNow(2) }, from)));
 });
 
+test('the example bot: a choice that Meta delivers late does not replace a newer one', async () => {
+  const from = { from: '213550000008' };
+  const now = Math.floor(Date.now() / 1000);
+  const at = (seconds: number): object => ({ timestamp: String(now + seconds) });
+  await say({ ...tap('list_reply', 'mhajeb'), ...at(-60) }, from);
+  const sent = bot.sent.length;
+  await bot.deliver({ messages: [{ id: 'wamid.LATE', ...from, ...tap('list_reply', 'chorba'), ...at(-120) }] });
+  const done = await say({ ...location, ...at(0) }, from);
+  assert.match((done.text as { body: string }).body, /استلمنا طلبك: محاجب/);
+  assert.equal(bot.sent.length, sent + 1);
+});
+
+test('the example bot: takes an order also when the clock of the server is hours behind', async () => {
+  const from = { from: '213550000009' };
+  const inFourHours = { timestamp: String(Math.floor(Date.now() / 1000) + 4 * 60 * 60) };
+  await say({ ...tap('list_reply', 'mhajeb'), ...inFourHours }, from);
+  assert.match(((await say({ ...location, ...inFourHours }, from)).text as { body: string } | undefined)?.body ?? '', /استلمنا طلبك: محاجب/);
+});
+
 test('the example bot: serves one customer in order, and nobody waits for the answer to another', async () => {
   const [slow, other] = ['213550000005', '213550000006'];
   const timestamp = String(Math.floor(Date.now() / 1000));

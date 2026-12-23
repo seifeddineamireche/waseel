@@ -264,7 +264,7 @@ if (message.type === 'image') {
 - **الحالات:** في `events.statuses` القيم `sent` و`delivered` و`read` و`played` (رسالة صوتية) و`failed`، أو أي نص آخر كما هو. ومع كل حالة `errors` و`conversation` و`pricing` عندما ترسلها Meta. وقد تصل الحالات متأخرة أو بغير ترتيب: احتفظ بأبعدها تقدمًا، ولا تضع `sent` متأخرة مكان `failed`، وتوقّع `read` بلا `delivered`. وفي `events.errors` الأخطاء التي على مستوى الـ webhook.
 - **ما تُرك:** العناصر التي لا يمكن استعمالها، مثل عنصر بلا معرّف أو بتاريخ خاطئ، تُذكر في `events.skipped` بدل أن يتوقف التحليل.
 - **التكرار:** قد يصل الـ webhook أكثر من مرة، وتعيد Meta المحاولة إلى 7 أيام. احذف المكرر من الرسائل بـ `id`، ومن الحالات بـ `id` مع `status`، ومعهما المشارك في الرسالة المرسلة إلى مجموعة (`participantUserId`، أو `participantId` إذا غاب). أجب بـ 200 بسرعة ثم اعمل بعدها.
-- **حقول الـ webhook الأخرى:** لا يُحلَّل إلا الحقل `messages`. فإذا اشتركت في غيره، مثل `message_template_status_update` أو `user_preferences`، كانت النتائج فارغة: تحقق منها بـ <code dir="ltr">verifySignature()</code> واقرأ الجسم بنفسك.
+- **حقول الـ webhook الأخرى:** لا يُحلَّل إلا الحقل `messages`. فإذا اشتركت في غيره، مثل `message_template_status_update` أو `user_preferences`، كانت النتائج فارغة: تحقق منها بـ <code dir="ltr">verifySignature()</code> واقرأ الجسم بنفسك. وافعل مثل ذلك مع ما قد تضعه Meta بجانب الرسائل في هذا الحقل: `user_actions` ([النقرات على رسالة تسويقية](https://developers.facebook.com/documentation/business-messaging/whatsapp/marketing-messages/track-click-events)) و`conversation_context` ([ملخص للمحادثة](https://developers.facebook.com/documentation/business-messaging/whatsapp/conversation-routing/conversation-context)).
 
 ## نافذة 24 ساعة والقوالب
 

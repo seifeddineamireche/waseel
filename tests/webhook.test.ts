@@ -799,6 +799,15 @@ test('an unknown message type never throws', () => {
   assert.equal(none.originalType, undefined);
 });
 
+test('an answer to a call permission request is named, also without a type as in Meta\'s samples', () => {
+  const interactive = { type: 'call_permission_reply', call_permission_reply: { response: 'accept', is_permanent: false, response_source: 'user_action' } };
+  for (const type of [undefined, 'interactive']) {
+    const m = pick(only(parseWebhook(incoming({ type, interactive }))), 'unsupported');
+    assert.equal(m.originalType, 'call_permission_reply');
+    assert.deepEqual((m.raw as { interactive: unknown }).interactive, interactive);
+  }
+});
+
 test('a message from a user without a phone number keeps userId and matches the contact by user id', () => {
   const payload = envelope({
     contacts: [{ profile: { name: 'Pablo', username: '@pablo' }, user_id: 'US.13491208655302741918' }],

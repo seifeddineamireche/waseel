@@ -67,10 +67,15 @@ export interface AdReferral {
 
 /** Fields shared by every incoming message. */
 export interface IncomingMessageBase {
-  /** Message id (wamid). Use it to deduplicate: a webhook can arrive more than once. */
+  /**
+   * Message id (wamid). Use it to deduplicate: a webhook can arrive more than once. A voicemail arrives as
+   * an `audio` message whose id is the one of the call (wacid).
+   * https://developers.facebook.com/documentation/business-messaging/whatsapp/calling/call-settings#voicemail-webhooks
+   */
   id: string;
   /**
-   * Phone number of the sender, as received (digits, with no plus sign in Meta's examples).
+   * Phone number of the sender, as received. Meta's sample payloads have only digits, but most of its tables
+   * show a plus sign too, so give it to normalizePhone() before you compare or store it.
    * Undefined when the user has a username and the phone number is not shared; see `userId`.
    * In a group it is the participant who wrote the message; see `groupId`.
    */
@@ -251,7 +256,8 @@ export interface IncomingUnsupportedMessage extends IncomingMessageBase {
   type: 'unsupported';
   /**
    * The original `type` string. For an `interactive` message it is `interactive.type`, such as
-   * `nfm_reply`, and for an `unsupported` message `unsupported.type`, when the payload has them.
+   * `nfm_reply` or `call_permission_reply`, and for an `unsupported` message `unsupported.type`, when the
+   * payload has them.
    */
   originalType: string | undefined;
   errors: WebhookErrorDetail[];
@@ -278,6 +284,9 @@ export interface MessageStatusEvent {
   /**
    * Id of the outbound message. A webhook can repeat, so deduplicate by `id` and `status`, and for a
    * message sent to a group also by participant (`participantUserId`, or `participantId`).
+   *
+   * An update about a payment is a status too, with an id of its own and a `status` such as `captured`. Its
+   * `raw.type` is `payment`: https://developers.facebook.com/documentation/business-messaging/whatsapp/payments/payments-in/pg
    */
   id: string;
   /**
@@ -507,7 +516,9 @@ function parseMessage(m: Rec, ctx: ValueContext): IncomingMessage | string {
     referral: referral && adReferral(referral),
     raw: m
   };
-  const typeName = str(get(m, 'type'));
+  // Most of Meta's samples of the answer to a call permission request have no `type`:
+  // https://developers.facebook.com/documentation/business-messaging/whatsapp/calling/user-call-permissions
+  const typeName = str(get(m, 'type')) ?? (sub(m, 'interactive') ? 'interactive' : undefined);
 
   switch (typeName) {
     case 'text': {
@@ -685,7 +696,9 @@ function parseStatus(s: Rec, ctx: ValueContext): MessageStatusEvent | string {
  * - Never throws on anything else: a malformed entry, change or item is left out and listed in
  *   `skipped`; an unknown or malformed message type becomes an `unsupported` message.
  * - Changes with a `field` other than `messages`, such as `message_template_status_update`, are ignored
- *   and not listed in `skipped`. For those use `verifySignature` and read the raw body yourself.
+ *   and not listed in `skipped`. So is what Meta can put beside the lists of messages, statuses and errors:
+ *   `user_actions` (https://developers.facebook.com/documentation/business-messaging/whatsapp/marketing-messages/track-click-events) and `conversation_context`
+ *   (https://developers.facebook.com/documentation/business-messaging/whatsapp/conversation-routing/conversation-context). For those use `verifySignature` and read the raw body yourself.
  * - This does not check a signature. Use `verifyWebhook` for a raw request. A webhook can arrive
  *   more than once: see `IncomingMessageBase.id` and `MessageStatusEvent.id` for the keys to use.
  */

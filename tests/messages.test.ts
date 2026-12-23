@@ -93,11 +93,23 @@ test('a user id: the result names it, and a parent id works too', async () => {
   assert.equal((await sentBy(() => client.sendText(parent, 'x'))).recipient, parent);
   assert.ok(!('userId' in (await client.sendText(parent, 'x'))));
   assert.ok(!('userId' in (await client.sendText(TO, 'x'))));
-  assert.equal((await sentBy(() => client.sendText(`SA.${'aB3'.repeat(42)}xy`, 'x'))).to, undefined, 'up to 128 letters and digits');
+  // Up to 128 letters and digits, in upper and lower case, sent as they are.
+  for (const id of ['MA.1', 'US.ENT.aB3', `SA.${'aB3'.repeat(42)}xy`]) assert.equal((await sentBy(() => client.sendText(id, 'x'))).recipient, id);
+});
+
+test('texts are sent exactly as given, spaces and line breaks too', async () => {
+  const text = '  مرحبا\n';
+  const callbackData = ` ${'x'.repeat(510)}\n`;
+  assert.deepEqual((await sentBy(() => client.sendText(TO, text, { callbackData }))).text, { body: text });
+  const sent = await sentBy(() => client.sendButtons(TO, { body: text, header: text, footer: text, buttons: [{ id: ' a ', title: ' A ' }], callbackData }));
+  const { body, header, footer, action } = sent.interactive as { body: object; header: object; footer: object; action: object };
+  assert.deepEqual([body, header, footer], [{ text }, { type: 'text', text }, { text }]);
+  assert.deepEqual(action, { buttons: [{ type: 'reply', reply: { id: ' a ', title: ' A ' } }] });
+  assert.equal(sent.biz_opaque_callback_data, callbackData);
 });
 
 test('anything else with letters is still refused as a phone number', async () => {
-  const wrong = [`US.${'1'.repeat(129)}`, 'US.', 'US.ENT.', 'us.134', 'USA.134', 'U.134', 'US134', 'US.134 5', 'US.134-5', 'US.ent.134', 'ENT.134', 'x US.134', 'username'];
+  const wrong = [`US.${'1'.repeat(129)}`, 'US.', 'US.ENT.', 'us.134', 'USA.134', 'U.134', 'US134', 'US.134 5', 'US.134-5', 'US.13_4', 'US.ent.134', 'US.ENT.ENT.134', 'US.ABC.134', 'ENT.134', 'x US.134', 'username'];
   for (const to of wrong) {
     const [issue, ...more] = await issuesOf(() => client.sendText(to, 'x'));
     assert.match(issue ?? '', /^phone number /, to);
@@ -414,8 +426,12 @@ test('sendContacts: every problem of every card is named at once', async () => {
     'contact 3 addresses 3 city must be a string',
     'replyTo must be a non-empty message id'
   ]);
-  for (const wrong of ['1999-1-3', '1999-13-01', '1999-00-10', '1999-01-32', '1999-01-00', '01999-01-01', '1999-01-011', new Date(0), ['1999-01-23']]) {
+  for (const wrong of ['1999-1-3', '1999-13-01', '1999-00-10', '1999-01-32', '1999-01-00', '01999-01-01', '1999-01-011', '', new Date(0), ['1999-01-23']]) {
     const send = () => client.sendContacts(TO, { contacts: [{ formattedName: 'n', birthday: wrong as string }] });
     assert.deepEqual(await issuesOf(send), [`contact 1 ${birthday}`], String(wrong));
+  }
+  for (const right of ['1999-12-31', '1990-10-30', '2000-02-29', '1985-09-09', '1990-11-19']) {
+    const sent = await sentBy(() => client.sendContacts(TO, { contacts: [{ formattedName: 'n', birthday: right }] }));
+    assert.equal((sent.contacts as { birthday: string }[])[0]?.birthday, right);
   }
 });

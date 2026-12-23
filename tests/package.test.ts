@@ -52,10 +52,13 @@ test('the package exports every public name, and nothing internal', () => {
 
 test('a CommonJS project finds the package too', () => {
   // TypeScript accepts the import there, and Node can load an ES module with require() since 20.19 and 22.12.
+  let found: string;
   try {
-    createRequire(import.meta.url).resolve('waseel');
+    found = createRequire(import.meta.url).resolve('waseel');
   } catch (err) {
     // Not built yet. Without a "default" in the exports map the code is ERR_PACKAGE_PATH_NOT_EXPORTED.
     assert.equal((err as NodeJS.ErrnoException).code, 'MODULE_NOT_FOUND');
+    found = (err as Error).message;
   }
+  assert.match(found, /[\\/]dist[\\/]index\.js/);
 });

@@ -1,6 +1,8 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { WhatsAppClient, type MediaHeader, type SendContactsInput, type SendOptions, type SendResult } from '../src/client.js';
+import { WhatsAppClient } from '../src/client.js';
+import type { MediaHeader, SendContactsInput, SendOptions, SendResult, SendUrlButtonInput } from '../src/client.js';
+import type { OutgoingContact } from '../src/contacts.js';
 import { MessageInputError } from '../src/errors.js';
 
 // The recipient, texts and expected bodies are those of the examples in Meta's pages.
@@ -106,6 +108,40 @@ test('texts are sent exactly as given, spaces and line breaks too', async () => 
   assert.deepEqual([body, header, footer], [{ text }, { type: 'text', text }, { text }]);
   assert.deepEqual(action, { buttons: [{ type: 'reply', reply: { id: ' a ', title: ' A ' } }] });
   assert.equal(sent.biz_opaque_callback_data, callbackData);
+  const card = await sentBy(() => client.sendContacts(TO, { contacts: [{ formattedName: text }] }));
+  assert.deepEqual(card.contacts, [{ name: { formatted_name: text } }]);
+  // Meta documents no limit for this one.
+  const request = await sentBy(() => client.sendContactRequest(TO, { body: 'x'.repeat(5000) }));
+  assert.deepEqual((request.interactive as { body: object }).body, { text: 'x'.repeat(5000) });
+});
+
+test('an optional field can be undefined, and the types refuse what Meta does not document', async () => {
+  // tsconfig.json has exactOptionalPropertyTypes, so the type checker also has to accept these.
+  const no = undefined;
+  const opts = { replyTo: no, callbackData: no };
+  const contact = {
+    ...{ formattedName: 'n', firstName: no, middleName: no, lastName: no, prefix: no, suffix: no },
+    ...{ birthday: no, company: no, department: no, title: no },
+    phones: [{ phone: '+1', waId: no, type: no }],
+    emails: [{ email: 'e', type: no }],
+    urls: [{ url: 'u', type: no }],
+    addresses: [{ city: 'c', street: no, state: no, zip: no, country: no, countryCode: no, type: no }]
+  };
+  const card = { name: { formatted_name: 'n' }, phones: [{ phone: '+1' }], emails: [{ email: 'e' }], urls: [{ url: 'u' }], addresses: [{ city: 'c' }] };
+  assert.deepEqual(await sentBy(() => client.sendContacts(TO, { contacts: [contact], ...opts })), { ...envelope, type: 'contacts', contacts: [card] });
+  const button = { body: 'b', buttonText: 'Open', url: 'HTTPS://example.com', header: no, footer: no, ...opts };
+  const parameters = { display_text: 'Open', url: 'HTTPS://example.com' };
+  assert.deepEqual((await sentBy(() => client.sendUrlButton(TO, button))).interactive, { type: 'cta_url', body: { text: 'b' }, action: { name: 'cta_url', parameters } });
+
+  // @ts-expect-error Meta's page shows no media id above a link button.
+  const byId: SendUrlButtonInput['header'] = { type: 'image', id: '1' };
+  // @ts-expect-error An id or a link, not both.
+  const both: MediaHeader = { type: 'image', id: '1', link: 'https://example.com/a.png' };
+  // @ts-expect-error One of the two is needed.
+  const neither: MediaHeader = { type: 'image' };
+  // @ts-expect-error A date is a text, such as 1999-01-23.
+  const birthday: OutgoingContact['birthday'] = new Date(0);
+  assert.equal([byId, both, neither, birthday].length, 4);
 });
 
 test('anything else with letters is still refused as a phone number', async () => {

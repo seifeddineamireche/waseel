@@ -15,6 +15,10 @@ const MARKS_RX = /[\u0640\u06E5\u06E6]|(?=\p{Script_Extensions=Arabic})\p{M}/gu;
 // variation selector after an emoji such as ❤️) and the square drawn around the digit of 1️⃣.
 const INVISIBLE_RX = /\p{Default_Ignorable_Code_Point}|\u20E3/gu;
 const DIGIT_RX = /[\u0660-\u0669\u06F0-\u06F9]/g;
+// Three or more of the same letter are emphasis: "السعررر". Latin letters stay, because XXL and XXXL are two sizes.
+const EMPHASIS_RX = /((?=\p{L})\p{Script=Arabic})\1{2,}/gu;
+// Where a number touches an Arabic word, as in "مقاس42". In Arabizi, as in "ch7al", a digit is a letter.
+const NUMBER_EDGE_RX = /(?<=(?=\p{L})\p{Script=Arabic})(?=[0-9])|(?<=[0-9])(?=(?=\p{L})\p{Script=Arabic})/gu;
 // Everything that is not a letter, combining mark, number or whitespace.
 const PUNCT_RX = /[^\p{L}\p{M}\p{N}\s]/gu;
 // Marks with no letter before them, such as the accent typed as an apostrophe in "l´adresse".
@@ -28,14 +32,17 @@ const STRAY_MARKS_RX = /(^|\s)\p{M}+/gu;
  * 3. Removes Arabic diacritics and Quranic marks, and tatweel U+0640.
  * 4. Folds alef variants أ إ آ ٱ to ا; ى to ي; ة to ه; ؤ to و; ئ to ي; and the letters that Persian, Urdu
  *    and Kurdish keyboards type in Arabic text: ی to ي; ک and ڪ to ك; and ھ ہ ۂ ۃ ە ۀ to ه.
- * 5. Turns Arabic-Indic (U+0660-U+0669) and Persian (U+06F0-U+06F9) digits into 0-9.
- * 6. Lower-cases (Latin letters and any other cased script).
- * 7. Replaces every other character that is not a letter, mark, number or whitespace
+ * 5. Leaves one of an Arabic letter that is repeated three times or more for emphasis: "السعررر".
+ * 6. Turns Arabic-Indic (U+0660-U+0669) and Persian (U+06F0-U+06F9) digits into 0-9, and puts a space
+ *    between a number and an Arabic word that touch: "مقاس42".
+ * 7. Lower-cases (Latin letters and any other cased script).
+ * 8. Replaces every other character that is not a letter, mark, number or whitespace
  *    (including Arabic ، ؛ ؟ and emoji) with a space.
- * 8. Collapses whitespace and trims.
+ * 9. Collapses whitespace and trims.
  *
  * The folds are lossy on purpose: they make "مرحبًا", "مرحبا" and "مَرحَبا" equal, and "فاتورة" equal
- * to "فاتوره". Do not use the result for display.
+ * to "فاتوره". Do not use the result for display. A ء on the line stays, because without it a word can become
+ * another. So "دواء" and "دوا", or "بطيء" and "بطئ", are two keywords.
  */
 export function normalizeArabic(text: string): string {
   return String(text ?? '')
@@ -52,10 +59,12 @@ export function normalizeArabic(text: string): string {
     .replace(/\u06CC/g, '\u064A')
     .replace(/[\u06A9\u06AA]/g, '\u0643')
     .replace(/[\u06BE\u06C0-\u06C3\u06D5]/g, '\u0647')
+    .replace(EMPHASIS_RX, '$1')
     .replace(DIGIT_RX, (ch) => {
       const code = ch.charCodeAt(0);
       return String(code >= 0x06f0 ? code - 0x06f0 : code - 0x0660);
     })
+    .replace(NUMBER_EDGE_RX, ' ')
     .toLowerCase()
     .replace(PUNCT_RX, ' ')
     .replace(STRAY_MARKS_RX, '$1')

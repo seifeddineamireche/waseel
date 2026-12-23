@@ -40,6 +40,38 @@ test('normalizeArabic: Arabic-Indic and Persian digits become 0-9', () => {
   assert.equal(normalizeArabic('طلب ٠١٢٣٤٥٦٧٨٩ و ۰۱۲۳۴۵۶۷۸۹'), 'طلب 0123456789 و 0123456789');
 });
 
+test('normalizeArabic: a letter repeated for emphasis counts once', () => {
+  const route = createKeywordRouter([
+    { id: 'price', keywords: ['السعر', 'بكام', 'شحال', 'قداش'] },
+    { id: 'delivery', keywords: ['توصيل'] },
+    { id: 'lost', keywords: ['ضاع'] }
+  ]);
+  for (const text of ['السعررر؟', 'بكاااام', 'شحااااال الكشف', 'قدااااش الدواء', 'الســـعررر']) assert.equal(route(text)?.rule.id, 'price', text);
+  assert.equal(route('فيه توصييييل؟')?.rule.id, 'delivery');
+  assert.equal(route('الطرد متاعي ضاااااع')?.rule.id, 'lost');
+  // Two are a normal spelling, and so are three where the word has them in every spelling.
+  assert.equal(normalizeArabic('ممتاز تتبع اللهم'), 'ممتاز تتبع اللهم');
+  assert.equal(normalizeArabic('ممتاااز'), 'ممتاز');
+  assert.equal(matchKeywords('أريد موعد مع الأخصائيين', [{ id: 'doctors', keywords: ['الأخصائيين'] }])?.rule.id, 'doctors');
+  // Not digits, and not Latin letters: XXL and XXXL are two sizes.
+  assert.equal(normalizeArabic('٥٠٠٠ XXXL www'), '5000 xxxl www');
+});
+
+test('normalizeArabic: a number written against an Arabic word is a word of its own', () => {
+  const rules: KeywordRule[] = [{ id: 'size', keywords: ['مقاس'] }, { id: 'pizza', keywords: ['بيتزا'] }, { id: 'b12', keywords: ['ب12'] }];
+  for (const text of ['كاين مقاس42؟', 'مقاس٤٢', 'مقاس 42']) assert.equal(matchKeywords(text, rules)?.rule.id, 'size', text);
+  for (const text of ['3بيتزا', '۳بيتزا كبيرة']) assert.equal(matchKeywords(text, rules)?.rule.id, 'pizza', text);
+  for (const text of ['فيتامين ب12', 'فيتامين ب 12']) assert.equal(matchKeywords(text, rules)?.rule.id, 'b12', text);
+  assert.equal(normalizeArabic('ch7al 9adech B2'), 'ch7al 9adech b2', 'Arabizi has digits for letters');
+});
+
+test('normalizeArabic: a hamza on the line stays, because without it a word can become another', () => {
+  // "رديء" (bad) would match "ردي عليا" (answer me), and "سيء" (bad) would match "سي محمد" (Mr).
+  const complaint: KeywordRule[] = [{ id: 'complaint', keywords: ['رديء', 'سيء'] }];
+  for (const text of ['ردي عليا من فضلك', 'صباح الخير سي محمد']) assert.equal(matchKeywords(text, complaint), undefined, text);
+  assert.equal(matchKeywords('المنتج رديء جدا', complaint)?.rule.id, 'complaint');
+});
+
 test('normalizeArabic: lower-cases Latin letters', () => {
   assert.equal(normalizeArabic('Hello WORLD'), 'hello world');
 });

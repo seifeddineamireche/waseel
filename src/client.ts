@@ -43,7 +43,9 @@ export const MESSAGE_LIMITS = {
    *  https://developers.facebook.com/docs/whatsapp/cloud-api/messages/image-messages
    *  https://developers.facebook.com/docs/whatsapp/cloud-api/messages/video-messages
    *  https://developers.facebook.com/docs/whatsapp/cloud-api/messages/document-messages */
-  caption: 1024
+  caption: 1024,
+  /** Template name. https://developers.facebook.com/documentation/business-messaging/whatsapp/templates/template-management */
+  templateName: 512
 } as const;
 
 export interface WhatsAppClientOptions extends FetchOptions {
@@ -183,6 +185,8 @@ export interface MarkAsReadOptions {
 }
 
 const API_VERSION_PATTERN = /^v\d+\.\d+$/;
+/** From the page named at MESSAGE_LIMITS.templateName. */
+const TEMPLATE_NAME_PATTERN = /^[a-z0-9_]+$/;
 
 /**
  * The docs do not say how "characters" are counted. UTF-16 code units are never fewer than code
@@ -201,6 +205,32 @@ function asRecord(value: unknown): Record<string, unknown> | undefined {
   return typeof value === 'object' && value !== null && !Array.isArray(value)
     ? (value as Record<string, unknown>)
     : undefined;
+}
+
+/** The input itself, or an empty one when a JavaScript caller gave none, so that every check still runs. */
+function fieldsOf<T extends object>(input: T): T {
+  return asRecord(input) === undefined ? ({} as T) : input;
+}
+
+/** The entries of a list. A hole in it becomes undefined, so that it is checked like the others. */
+function entriesOf<T>(list: readonly T[] | undefined): (T | undefined)[] {
+  return Array.isArray(list) ? Array.from<T>(list) : [];
+}
+
+/** `seen` holds each value with the entry that had it first. Blank values are reported elsewhere. */
+function checkNotRepeated(issues: string[], seen: Map<string, string>, entry: string, field: string, value: unknown): void {
+  if (isBlank(value)) return;
+  const first = seen.get(value as string);
+  if (first === undefined) seen.set(value as string, entry);
+  else issues.push(`${entry} ${field} is used twice (${first} has it too)`);
+}
+
+/** Decimal degrees without an exponent: String(5e-7) is "5e-7". */
+function decimalDegrees(value: number): string {
+  const text = String(value);
+  if (!text.includes('e')) return text;
+  const decimals = value.toFixed(15).replace(/\.?0+$/, '');
+  return decimals === '-0' ? '0' : decimals;
 }
 
 function checkRequiredText(issues: string[], label: string, value: unknown, max: number): void {
@@ -264,10 +294,13 @@ export class WhatsAppClient {
     if (!/^[\x21-\x7E]+$/.test(options.accessToken.trim())) {
       throw new ConfigurationError('accessToken must be printable ASCII without spaces');
     }
+    if (typeof options.phoneNumberId === 'number') throw new ConfigurationError('phoneNumberId must be a string');
     if (isBlank(options.phoneNumberId)) throw new ConfigurationError('phoneNumberId is required');
     // The id is placed in the URL path; digits only rules out "..", "/" and other path tricks.
     if (!/^[0-9]+$/.test(options.phoneNumberId.trim())) {
-      throw new ConfigurationError('phoneNumberId must contain digits only');
+      throw new ConfigurationError(
+        'phoneNumberId must contain digits only: it is the id that Meta shows for the number, not the phone number'
+      );
     }
     const apiVersion = options.apiVersion ?? DEFAULT_GRAPH_API_VERSION;
     if (!API_VERSION_PATTERN.test(apiVersion)) {
@@ -290,6 +323,7 @@ export class WhatsAppClient {
   async sendText(to: string, text: string, opts: SendTextOptions = {}): Promise<SendResult> {
     const issues: string[] = [];
     const recipient = this.#recipient(to, issues);
+    opts = fieldsOf(opts);
     checkRequiredText(issues, 'text', text, MESSAGE_LIMITS.textBody);
     checkReplyTo(issues, opts.replyTo);
     fail(issues);
@@ -306,9 +340,19 @@ export class WhatsAppClient {
   async sendTemplate(to: string, template: TemplateMessage, opts: ReplyOption = {}): Promise<SendResult> {
     const issues: string[] = [];
     const recipient = this.#recipient(to, issues);
-    if (isBlank(template?.name)) issues.push('template name is required');
-    const code = typeof template?.language === 'string' ? template.language : template?.language?.code;
+    template = fieldsOf(template);
+    opts = fieldsOf(opts);
+    checkRequiredText(issues, 'template name', template.name, MESSAGE_LIMITS.templateName);
+    if (!isBlank(template.name) && !TEMPLATE_NAME_PATTERN.test(template.name)) {
+      issues.push('template name may contain only lowercase letters a-z, digits and underscores');
+    }
+    const code = typeof template.language === 'string' ? template.language : template.language?.code;
     if (isBlank(code)) issues.push('template language is required');
+    try {
+      JSON.stringify(template.components);
+    } catch (err) {
+      issues.push(`template components cannot be written as JSON: ${String((err as Error)?.message).split('\n')[0]}`);
+    }
     checkReplyTo(issues, opts.replyTo);
     fail(issues);
     const language: Record<string, unknown> = { code };
@@ -328,34 +372,29 @@ export class WhatsAppClient {
   async sendButtons(to: string, input: SendButtonsInput): Promise<SendResult> {
     const issues: string[] = [];
     const recipient = this.#recipient(to, issues);
+    input = fieldsOf(input);
     checkRequiredText(issues, 'body', input.body, MESSAGE_LIMITS.buttonsBody);
     checkOptionalText(issues, 'footer', input.footer, MESSAGE_LIMITS.footer);
     if (input.header !== undefined && isBlank(input.header)) issues.push('header must be a non-empty string');
     checkReplyTo(issues, input.replyTo);
-    const buttons = Array.isArray(input.buttons) ? input.buttons : [];
+    const buttons = entriesOf(input.buttons);
     if (buttons.length < 1 || buttons.length > MESSAGE_LIMITS.buttonsMax) {
       issues.push(`buttons must have 1 to ${MESSAGE_LIMITS.buttonsMax} entries, got ${buttons.length}`);
     }
-    const ids = new Set<string>();
-    const titles = new Set<string>();
+    const ids = new Map<string, string>();
+    const titles = new Map<string, string>();
     buttons.forEach((button, i) => {
       const label = `button ${i + 1}`;
       checkRequiredText(issues, `${label} id`, button?.id, MESSAGE_LIMITS.buttonId);
       checkRequiredText(issues, `${label} title`, button?.title, MESSAGE_LIMITS.buttonTitle);
-      if (typeof button?.id === 'string') {
-        if (ids.has(button.id)) issues.push(`${label} id "${button.id}" is used twice (ids must be unique)`);
-        ids.add(button.id);
-      }
-      if (typeof button?.title === 'string') {
-        if (titles.has(button.title)) issues.push(`${label} title "${button.title}" is used twice (titles must be unique)`);
-        titles.add(button.title);
-      }
+      checkNotRepeated(issues, ids, label, 'id', button?.id);
+      checkNotRepeated(issues, titles, label, 'title', button?.title);
     });
     fail(issues);
     const interactive: Record<string, unknown> = {
       type: 'button',
       body: { text: input.body },
-      action: { buttons: buttons.map((b) => ({ type: 'reply', reply: { id: b.id, title: b.title } })) }
+      action: { buttons: buttons.map((b) => ({ type: 'reply', reply: { id: b?.id, title: b?.title } })) }
     };
     if (input.header !== undefined) interactive.header = { type: 'text', text: input.header };
     if (input.footer !== undefined) interactive.footer = { text: input.footer };
@@ -372,22 +411,22 @@ export class WhatsAppClient {
   async sendList(to: string, input: SendListInput): Promise<SendResult> {
     const issues: string[] = [];
     const recipient = this.#recipient(to, issues);
+    input = fieldsOf(input);
     checkRequiredText(issues, 'body', input.body, MESSAGE_LIMITS.listBody);
     checkRequiredText(issues, 'buttonText', input.buttonText, MESSAGE_LIMITS.listButtonText);
     checkOptionalText(issues, 'header', input.header, MESSAGE_LIMITS.listHeaderText);
     checkOptionalText(issues, 'footer', input.footer, MESSAGE_LIMITS.footer);
     checkReplyTo(issues, input.replyTo);
-    const sections = Array.isArray(input.sections) ? input.sections : [];
+    const sections = entriesOf(input.sections).map((section) => ({ title: section?.title, rows: entriesOf(section?.rows) }));
     if (sections.length < 1 || sections.length > MESSAGE_LIMITS.listSectionsMax) {
       issues.push(`sections must have 1 to ${MESSAGE_LIMITS.listSectionsMax} entries, got ${sections.length}`);
     }
     let totalRows = 0;
-    const rowIds = new Set<string>();
-    sections.forEach((section, s) => {
+    const rowIds = new Map<string, string>();
+    sections.forEach(({ title, rows }, s) => {
       const sLabel = `section ${s + 1}`;
-      if (sections.length > 1) checkRequiredText(issues, `${sLabel} title`, section?.title, MESSAGE_LIMITS.listSectionTitle);
-      else checkOptionalText(issues, `${sLabel} title`, section?.title, MESSAGE_LIMITS.listSectionTitle);
-      const rows = Array.isArray(section?.rows) ? section.rows : [];
+      if (sections.length > 1) checkRequiredText(issues, `${sLabel} title`, title, MESSAGE_LIMITS.listSectionTitle);
+      else checkOptionalText(issues, `${sLabel} title`, title, MESSAGE_LIMITS.listSectionTitle);
       if (rows.length === 0) issues.push(`${sLabel} has no rows`);
       totalRows += rows.length;
       rows.forEach((row, r) => {
@@ -395,10 +434,7 @@ export class WhatsAppClient {
         checkRequiredText(issues, `${label} id`, row?.id, MESSAGE_LIMITS.listRowId);
         checkRequiredText(issues, `${label} title`, row?.title, MESSAGE_LIMITS.listRowTitle);
         checkOptionalText(issues, `${label} description`, row?.description, MESSAGE_LIMITS.listRowDescription);
-        if (typeof row?.id === 'string') {
-          if (rowIds.has(row.id)) issues.push(`${label} id "${row.id}" is used twice (row ids must be unique)`);
-          rowIds.add(row.id);
-        }
+        checkNotRepeated(issues, rowIds, label, 'id', row?.id);
       });
     });
     if (totalRows > MESSAGE_LIMITS.listRowsMax) {
@@ -410,16 +446,11 @@ export class WhatsAppClient {
       body: { text: input.body },
       action: {
         button: input.buttonText,
-        sections: sections.map((section) => {
-          const out: Record<string, unknown> = {};
-          if (section.title !== undefined) out.title = section.title;
-          out.rows = section.rows.map((row) => {
-            const r: Record<string, unknown> = { id: row.id, title: row.title };
-            if (row.description !== undefined) r.description = row.description;
-            return r;
-          });
-          return out;
-        })
+        // JSON leaves out a title or description that is undefined.
+        sections: sections.map(({ title, rows }) => ({
+          title,
+          rows: rows.map((row) => ({ id: row?.id, title: row?.title, description: row?.description }))
+        }))
       }
     };
     if (input.header !== undefined) interactive.header = { type: 'text', text: input.header };
@@ -440,6 +471,7 @@ export class WhatsAppClient {
   async sendMedia(to: string, input: SendMediaInput): Promise<SendResult> {
     const issues: string[] = [];
     const recipient = this.#recipient(to, issues);
+    input = fieldsOf(input);
     const types: OutgoingMediaType[] = ['image', 'video', 'audio', 'document', 'sticker'];
     if (!types.includes(input.type)) issues.push(`type must be one of ${types.join(', ')}`);
     const hasId = input.id !== undefined;
@@ -476,6 +508,7 @@ export class WhatsAppClient {
   async sendLocation(to: string, input: SendLocationInput): Promise<SendResult> {
     const issues: string[] = [];
     const recipient = this.#recipient(to, issues);
+    input = fieldsOf(input);
     if (typeof input.latitude !== 'number' || !Number.isFinite(input.latitude) || Math.abs(input.latitude) > 90) {
       issues.push('latitude must be a number between -90 and 90');
     }
@@ -487,8 +520,8 @@ export class WhatsAppClient {
     checkReplyTo(issues, input.replyTo);
     fail(issues);
     const location: Record<string, unknown> = {
-      latitude: String(input.latitude),
-      longitude: String(input.longitude)
+      latitude: decimalDegrees(input.latitude),
+      longitude: decimalDegrees(input.longitude)
     };
     if (input.name !== undefined) location.name = input.name;
     if (input.address !== undefined) location.address = input.address;
@@ -519,7 +552,7 @@ export class WhatsAppClient {
   async markAsRead(messageId: string, opts: MarkAsReadOptions = {}): Promise<void> {
     if (isBlank(messageId)) throw new MessageInputError(['messageId is required']);
     const body: Record<string, unknown> = { messaging_product: 'whatsapp', status: 'read', message_id: messageId };
-    if (opts.typingIndicator === true) body.typing_indicator = { type: 'text' };
+    if (fieldsOf(opts).typingIndicator === true) body.typing_indicator = { type: 'text' };
     const res = await this.#post(body);
     if (asRecord(res.body)?.success !== true) {
       throw new WhatsAppApiError(res.status, 'mark as read: the response did not contain success: true', {

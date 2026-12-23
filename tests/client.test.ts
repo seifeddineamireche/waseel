@@ -210,6 +210,28 @@ test('sendTemplate: language object with policy, no components, and validation',
   assert.equal(err.issues.length, 2);
 });
 
+test('sendTemplate: the name follows the documented rules', async () => {
+  const { client, calls } = setup();
+  await client.sendTemplate(TO, { name: 'a1_'.repeat(170) + 'zz', language: 'ar' });
+  assert.equal(calls.length, 1);
+  assert.match((await refused(client.sendTemplate(TO, { name: 'a'.repeat(513), language: 'ar' }))).message, /513 characters/);
+  for (const name of ['Order Confirmation', 'order-confirmation', 'تأكيد', 'hello ']) {
+    assert.match((await refused(client.sendTemplate(TO, { name, language: 'ar' }))).message, /lowercase letters/, name);
+  }
+});
+
+test('sendTemplate: components that cannot be written as JSON are an input problem, not a network error', async () => {
+  const { client, calls } = setup();
+  const loop: Record<string, unknown> = { type: 'body' };
+  loop.parameters = [loop];
+  for (const component of [loop, { type: 'body', parameters: [{ type: 'text', text: 12n }] }]) {
+    const err = await refused(client.sendTemplate('1', { name: 'n', language: 'ar', components: [component as never] }));
+    assert.equal(err.issues.length, 2);
+    assert.match(err.issues[1] ?? '', /^template components cannot be written as JSON: [^\n]+$/);
+  }
+  assert.equal(calls.length, 0);
+});
+
 test('sendButtons: exact body with header, footer and replyTo', async () => {
   const { client, calls } = setup();
   await client.sendButtons(TO, {
@@ -285,6 +307,55 @@ test('sendButtons: duplicate ids and every issue is listed', async () => {
   assert.equal(err.issues.length, 2);
   assert.match(err.issues.join(' '), /used twice/);
   assert.match(err.issues.join(' '), /body is required/);
+});
+
+test('a repeated id or title is named by its place, not by its text', async () => {
+  const { client } = setup();
+  const buttons = [{ id: 'secret-1', title: 'A' }, { id: 'x', title: 'B' }, { id: 'secret-1', title: 'B' }];
+  assert.deepEqual((await refused(client.sendButtons(TO, { body: 'b', buttons }))).issues, [
+    'button 3 id is used twice (button 1 has it too)',
+    'button 3 title is used twice (button 2 has it too)'
+  ]);
+  // Blank ids are one problem each, not also a repeated id.
+  const blank = [{ id: '', title: 'A' }, { id: '', title: 'B' }];
+  assert.deepEqual((await refused(client.sendButtons(TO, { body: 'b', buttons: blank }))).issues, [
+    'button 1 id is required',
+    'button 2 id is required'
+  ]);
+});
+
+test('a missing input or options object never ends in a TypeError', async () => {
+  const { client, calls } = setup(() => json({ success: true, ...OK_BODY }));
+  const none = null as never;
+  for (const missing of [none, undefined as never, 'text' as never]) {
+    assert.deepEqual((await refused(client.sendButtons('1', missing))).issues.slice(1), [
+      'body is required',
+      'buttons must have 1 to 3 entries, got 0'
+    ]);
+    assert.equal((await refused(client.sendList('1', missing))).issues.length, 4);
+    assert.equal((await refused(client.sendTemplate('1', missing))).issues.length, 3);
+    assert.equal((await refused(client.sendLocation('1', missing))).issues.length, 3);
+    assert.equal((await refused(client.sendMedia('1', missing))).issues.length, 3);
+  }
+  assert.equal(calls.length, 0);
+  // Options are optional, so null means none.
+  await client.sendText(TO, 'hi', none);
+  await client.sendTemplate(TO, { name: 'hello', language: 'ar' }, none);
+  await client.markAsRead('wamid.IN', none);
+  assert.equal(calls.length, 3);
+});
+
+test('holes in a list are reported instead of sent as null', async () => {
+  const { client } = setup();
+  const button = { id: 'a', title: 'A' };
+  assert.deepEqual((await refused(client.sendButtons(TO, { body: 'b', buttons: [, button] as never }))).issues, [
+    'button 1 id is required',
+    'button 1 title is required'
+  ]);
+  const list = async (sections: unknown) =>
+    (await refused(client.sendList(TO, { body: 'b', buttonText: 'go', sections: sections as never }))).issues;
+  assert.deepEqual(await list([{ rows: [, button] }]), ['section 1 row 1 id is required', 'section 1 row 1 title is required']);
+  assert.deepEqual(await list([, { title: 'T', rows: [button] }]), ['section 1 title is required', 'section 1 has no rows']);
 });
 
 test('sendList: exact body', async () => {
@@ -429,6 +500,9 @@ test('constructor: phoneNumberId must be digits (no path traversal) and the toke
   for (const bad of ['..', '../x', '123/456', '12 34', '123?x=1', '%2e%2e']) {
     assert.throws(() => new WhatsAppClient({ ...base, phoneNumberId: bad }), ConfigurationError, bad);
   }
+  // What people put there by mistake: the phone number itself, or the id as a number.
+  assert.throws(() => new WhatsAppClient({ ...base, phoneNumberId: '+1 555 078 3881' }), /not the phone number/);
+  assert.throws(() => new WhatsAppClient({ ...base, phoneNumberId: 106540352242922 as never }), /must be a string/);
   const secret = 'tok en\nwith-newline';
   try {
     new WhatsAppClient({ ...base, accessToken: secret });
@@ -519,6 +593,17 @@ test('sendLocation: exact body, coordinates sent as strings', async () => {
     type: 'location',
     location: { latitude: '24.7136', longitude: '46.6753', name: 'Riyadh', address: 'Saudi Arabia' }
   });
+});
+
+test('sendLocation: coordinates close to 0 are written as decimals', async () => {
+  const { client, calls } = setup();
+  for (const latitude of [5e-7, -5e-7, 1.5e-10, 1e-20, -1e-20, -0, 51.4778, -12.0000001]) {
+    await client.sendLocation(TO, { latitude, longitude: 0 });
+  }
+  assert.deepEqual(
+    calls.map((call) => (call.body.location as { latitude: string }).latitude),
+    ['0.0000005', '-0.0000005', '0.00000000015', '0', '0', '0', '51.4778', '-12.0000001']
+  );
 });
 
 test('sendLocation: out of range and non-finite coordinates are refused', async () => {

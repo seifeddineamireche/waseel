@@ -39,7 +39,7 @@ npm install ../waseel
 | القيمة | من أين تأتي |
 | --- | --- |
 | رمز الوصول (access token) | في لوحة التطبيق زر، في قسم API Setup، يولّد رمزًا مؤقتًا تنتهي صلاحيته سريعًا. وللإنتاج أنشئ [مستخدم نظام](https://developers.facebook.com/documentation/business-messaging/whatsapp/access-tokens) في Business Settings، وأسند إليه تطبيقك وحساب WhatsApp وحساب المراسلة (Messaging account)، ثم ولّد رمزًا بصلاحية `whatsapp_business_messaging` (ويذكر الدليل أيضًا `whatsapp_business_management` و`business_management`). |
-| معرّف رقم الهاتف (phone number id) | يظهر في قسم API Setup عندما تختار رقم الإرسال، وليس هو رقم الهاتف نفسه. وتجده أيضًا في الحقل `metadata.phone_number_id` في webhooks الرسائل. |
+| معرّف رقم الهاتف (phone number id) | يظهر في قسم API Setup عندما تختار رقم الإرسال، وليس هو رقم الهاتف نفسه. وتجده أيضًا في الحقل `metadata.phone_number_id` في webhooks الرسائل. رقم الاختبار الذي تعطيك إياه Meta جاهز للاستعمال. أما رقمك أنت فيجب أن [تسجّله](https://developers.facebook.com/documentation/business-messaging/whatsapp/business-phone-numbers/registration) أولًا بطلب واحد إلى الـ API، لا ترسله لوحة التطبيق ولا هذه المكتبة. وقبل ذلك ترفض Meta كل إرسال برمز الخطأ `133010`. |
 | المفتاح السري للتطبيق (app secret) | في لوحة التطبيق، في App settings ثم Basic. به يُوقَّع كل webhook في الترويسة `X-Hub-Signature-256`. انظر [Webhooks getting started](https://developers.facebook.com/docs/graph-api/webhooks/getting-started). |
 | رمز التحقق (verify token) | نص تختاره بنفسك وتكتبه لاحقًا، بعد أن يعمل خادمك، في إعدادات الـ webhook في التطبيق. وتعيده Meta في طلب التحقق لتتأكد أنت من أنه النص نفسه. |
 
@@ -153,7 +153,7 @@ createServer(async (req, res) => {
 }).listen(3000);
 ```
 
-لا تتصل Meta إلا بعنوان HTTPS عام، فإذا كنت تعمل على حاسوبك فضع نفقًا (tunnel) أمام المنفذ 3000. شغّل الخادم أولًا. ثم اكتب ذلك العنوان وفي آخره <code dir="ltr">/webhook</code>، ومعه رمز التحقق، في إعدادات الـ webhook في التطبيق، واشترك في الحقل `messages`: انظر [استقبال الـ webhooks](#استقبال-الـ-webhooks).
+لا تتصل Meta إلا بعنوان HTTPS عام، فإذا كنت تعمل على حاسوبك فضع نفقًا (tunnel) أمام المنفذ 3000. شغّل الخادم أولًا. ثم اكتب ذلك العنوان وفي آخره <code dir="ltr">/webhook</code>، ومعه رمز التحقق، في إعدادات الـ webhook في التطبيق، واشترك في الحقل `messages`: انظر [استقبال الـ webhooks](#استقبال-الـ-webhooks). وانشر التطبيق أيضًا: يكون التطبيق الجديد في [وضع التطوير](https://developers.facebook.com/documentation/development/build-and-test/app-modes)، وعندها [لا ترسل Meta كل الـ webhooks](https://developers.facebook.com/documentation/business-messaging/whatsapp/webhooks/overview#troubleshooting).
 
 تجد بوتًا كاملًا لمطعم، يعرض قائمة الطعام ويستلم طلبات الزبائن ويسألهم عن موقع التوصيل، في [`examples/bot.js`](examples/bot.js).
 
@@ -198,7 +198,7 @@ await client.markAsRead(incomingMessageId, { typingIndicator: true });
 
 - الدوال هي:
   - النص والقوالب والأزرار: `sendText` و`sendTemplate` و`sendButtons` (من زر واحد إلى 3 أزرار رد) و`sendList` و`sendUrlButton` (زر واحد يفتح صفحة ويب). وتقبل الثلاث الأخيرة أيضًا نصًا في `header` ونصًا في `footer`. ويمكن أن يكون `header` في `sendButtons` ملفًا بدل النص: <code dir="ltr">{ type: 'image', id }</code> أو <code dir="ltr">{ type: 'image', link }</code>، ومثله مع `video` و`document`. أما في `sendUrlButton` فيحتاج هذا الملف إلى `link`، ولا يُقبل `id`؛
-  - الملفات: `sendMedia` لصورة أو فيديو أو صوت أو مستند أو ملصق، بمعرّف [ملف مرفوع](#الملفات) في `id` أو برابط عام في `link`. تحتفظ Meta بنسخة من ملف الرابط 10 دقائق، فإذا تغيّر الملف فأرسله برابط جديد. ومع `voice: true` يُرسل الملف الصوتي رسالة صوتية، ويجب أن يكون Ogg بترميز OPUS؛
+  - الملفات: `sendMedia` لصورة `image` أو فيديو `video` أو صوت `audio` أو مستند `document` أو ملصق `sticker`، بمعرّف [ملف مرفوع](#الملفات) في `id` أو برابط عام في `link`. تحتفظ Meta بنسخة من ملف الرابط 10 دقائق، فإذا تغيّر الملف فأرسله برابط جديد. ومع `voice: true` يُرسل الملف الصوتي رسالة صوتية، ويجب أن يكون Ogg بترميز OPUS؛
   - الموقع: `sendLocation`، و`sendLocationRequest` التي تطلب موقع المستخدم. والجواب رسالة واردة من نوع `location`؛
   - رقم الهاتف: `sendContactRequest` تطلب رقم الهاتف من المستخدم الذي له اسم مستخدم. والجواب رسالة واردة من نوع `contacts`، فيها بطاقة حقلها `origin` يساوي `contact_request`؛
   - جهات الاتصال: `sendContacts`، والمطلوب فيها `formattedName` فقط. الهاتف الذي معه `waId` يظهر معه زر لمراسلة صاحبه، والذي ليس معه يظهر معه زر لدعوته إلى WhatsApp؛
@@ -211,7 +211,7 @@ await client.markAsRead(incomingMessageId, { typingIndicator: true });
   - رقم الهاتف يمر على <code dir="ltr">normalizePhone()</code> بلا دولة افتراضية، فمرّر أرقامًا دولية كاملة. ويُرسل بعلامة الجمع، لأن Meta تضع مفتاح دولة رقمك التجاري أمام الرقم الذي لا علامة له؛
   - معرّف المستخدم، مثل `US.13491208655302741918`، هو `userId` في رسالة واردة، أو `recipientUserId` في عنصر من `events.statuses`. ويكون في النتيجة عندها `userId` بدل `waId`. ولا يعمل إلا من أرقام الشركة التي وصل إليها، ولا مع قوالب المصادقة، فترفضها Meta برمز الخطأ `131062`.
 - الحدود التي توثقها Meta تُفحص قبل إرسال أي شيء: النص 4096 حرفًا، وعنوان الزر 20، والقائمة 10 صفوف على الأكثر، والتعليق 1024، وغيرها. ويسرد `MessageInputError` كل المشاكل دفعة واحدة. والجدول الكامل في `MESSAGE_LIMITS`. ويُرسل شيئان كما هما، لأن المكتبة لا تستطيع الحكم عليهما:
-  - مكوّنات القالب `components`. وفيها قيم متغيراته: في المثال أعلاه تحل `1042` محل <code dir="ltr">{{1}}</code> في النص. وحدودها تتبع النص المعتمد. وأنواعها معرّفة لكل قالب توثقه Meta، مثل القسائم والشرائح (carousel) وكلمات المرور لمرة واحدة. وإذا كان في آخر عنوان زر الرابط متغير فرمّز قيمته بنفسك (`encodeURIComponent`)؛
+  - مكوّنات القالب `components`. وفيها قيم متغيراته: في المثال أعلاه تحل `1042` محل <code dir="ltr">{{1}}</code> في النص. وحدودها تتبع النص المعتمد. وأنواعها معرّفة لكل قالب توثقه Meta، مثل القسائم والشرائح (carousel) وكلمات المرور لمرة واحدة. وإذا كان في آخر عنوان زر الرابط متغير فرمّز قيمته بنفسك (`encodeURIComponent`)، إلا كلمة المرور لمرة واحدة؛
   - صيغة ملف الوسائط: انظر [الأنواع المدعومة](https://developers.facebook.com/documentation/business-messaging/whatsapp/business-phone-numbers/media#supported-media-types) عند Meta.
 - الإصدار الافتراضي من Graph API هو `DEFAULT_GRAPH_API_VERSION`. وللالتزام بإصدار آخر حدّده في `apiVersion`. وتتخلى المكتبة عن الطلب بعد 30 ثانية، أو بعد `timeoutMs` التي تحددها. ويمكنك أن تمرّر `fetch` خاصة بك، من أجل proxy مثلًا.
 - ترفض Meta الرسائل السريعة أكثر من اللازم: برمز الخطأ `130429` فوق طاقة رقمك (80 رسالة في الثانية افتراضيًا، والرسائل الواردة محسوبة منها)، وبرمز الخطأ `131056` فوق رسالة كل 6 ثوانٍ إلى المستخدم نفسه، بعد دفعة لا تزيد على 45. والخيار `maxRetries` عند إنشاء الـ `client` (من 0 إلى 5، ومعطّل افتراضيًا) يعيد إرسال الرسالة المرفوضة بعد ثانية إلى ثانيتين، ثم 4 إلى 8، ثم 16 إلى 32 وهكذا، [كما تنصح Meta](https://developers.facebook.com/documentation/business-messaging/whatsapp/about-the-platform#rate-limits). وقبل أن تفعّله اعلم أن:
@@ -250,7 +250,7 @@ if (message.type === 'image') {
 - نوع الملف الوارد ومحتواه واسمه في `filename` كلها من اختيار المرسل. فلا تستعمل `filename` أبدًا مسارًا على خادمك.
 - يذهب رمز الوصول مع كل تنزيل، ولذلك لا تتصل المكتبة إلا بـ `lookaside.fbsbx.com`، وهو مضيف الوسائط في وثائق Meta، وبمضيف `baseUrl` إذا حددته أنت. وترمي لأي ملف في مكان آخر، حتى على الـ Graph API نفسها، `ConfigurationError` يذكر اسم المضيف. فإن كنت تثق به فأضفه إلى `mediaHosts` في خيارات الـ `client`. ويجب أن يستعمل https.
 - الرفع الذي يتجاوز الحجم الذي تسمح به Meta لنوعه يُرفض قبل أن يبدأ: 5 ميغابايت للصورة، و16 للصوت والفيديو، و100 لغيرها.
-- ترجع <code dir="ltr">getMedia(id)</code> رابط الملف ونوعه وحجمه، وتحذفه <code dir="ltr">deleteMedia(id)</code>. وقد يحتاج ملف كبير على اتصال بطيء إلى أكثر من المهلة المعتادة، وهي 30 ثانية: مرّر <code dir="ltr">{ timeoutMs }</code> بعد الملف أو الرسالة. ومع ذلك تتخلى `fetch` التي في Node عن كل رفع يزيد على 5 دقائق. فإذا احتجت إلى أكثر فأعط الـ `client` دالة `fetch` بلا هذا الحد، مثل التي في حزمة undici على npm، وفي خيارها `dispatcher` القيمة <code dir="ltr">new Agent({ headersTimeout: 0, bodyTimeout: 0 })</code>.
+- ترجع <code dir="ltr">getMedia(id)</code> رابط الملف ونوعه وحجمه، وتحذفه <code dir="ltr">deleteMedia(id)</code>. وقد يحتاج ملف كبير على اتصال بطيء إلى أكثر من المهلة المعتادة، وهي 30 ثانية: مرّر <code dir="ltr">{ timeoutMs }</code> بعد الملف أو الرسالة. ومع ذلك تتخلى `fetch` التي في Node عن كل رفع يزيد على 5 دقائق. فإذا احتجت إلى أكثر فأعط الـ `client` دالة `fetch` بلا هذا الحد، مثل التي في حزمة undici على npm، وفي خيارها `dispatcher` القيمة <code dir="ltr">new Agent({ headersTimeout: 0, bodyTimeout: 0 })</code>. وفي TypeScript تحتاج إلى تحويل النوع: `fetch: ((url: string, init: object) => undiciFetch(url, { ...init, dispatcher })) as unknown as typeof fetch`.
 
 ## استقبال الـ webhooks
 
@@ -267,15 +267,15 @@ if (message.type === 'image') {
 - يجب أن يكون `body` هو النص أو البايتات الخام. ومع Express استعمل على هذا المسار <code dir="ltr">express.raw({ type: 'application/json', limit: '4mb' })</code> وليس <code dir="ltr">express.json()</code>. فبدون `limit` يرفض Express كل ما يزيد على 100 كيلوبايت، وقد يصل حجم الـ webhook إلى 3 ميغابايت. ويقبل `headers` و`query` كائنات عادية مثل `req.headers` و`req.query` في Express، أو `Headers` و`URLSearchParams` من طلب Fetch.
 - رمز التحقق الفارغ أو المفتاح السري الفارغ يرمي `ConfigurationError`. فلا ينجح الفحص افتراضيًا أبدًا.
 - **الرسائل:** في `events.messages` اتحاد أنواع (union) على `type`، فيحصر TypeScript كل حالة:
-  - نص؛
-  - صورة أو فيديو أو صوت أو مستند أو ملصق؛
-  - موقع أو جهات اتصال؛
+  - نص `text`؛
+  - صورة `image` أو فيديو `video` أو صوت `audio` أو مستند `document` أو ملصق `sticker`؛
+  - موقع `location` أو جهات اتصال `contacts`؛
   - تفاعلية `interactive` (رد زر أو اختيار من قائمة، في `reply`)؛
   - زر `button` (رد سريع في قالب)؛
-  - تفاعل بإيموجي أو طلب شراء أو رسالة نظام؛
+  - تفاعل بإيموجي `reaction` أو طلب شراء `order` أو رسالة نظام `system`؛
   - نوع `unsupported`، لما هو مجهول أو مشوّه. والكائن الخام في `raw`، والأسباب التي تذكرها Meta في `errors`. وهذا لا يرمي خطأ أبدًا.
 - **من أين جاءت الرسالة:** يمكن أن يكون في أي منها أيضًا `replyTo` (معرّف الرسالة السابقة التي ردّ المستخدم عليها) و`groupId` و`forwarded` و`referral` (إعلان Click to WhatsApp، ومعه معرّف النقرة) و`referredProduct` (منتج من الكتالوج).
-- **الحالات:** في `events.statuses` القيم `sent` و`delivered` و`read` و`played` (رسالة صوتية) و`failed`، أو أي نص آخر كما هو. ومع كل حالة `errors` و`conversation` و`pricing` عندما ترسلها Meta. وقد تصل الحالات متأخرة أو بغير ترتيب: احتفظ بأبعدها تقدمًا، ولا تضع `sent` متأخرة مكان `failed`، وتوقّع `read` بلا `delivered`. وفي `events.errors` الأخطاء التي على مستوى الـ webhook.
+- **الحالات:** في `events.statuses` القيم `sent` و`delivered` و`read` و`played` (رسالة صوتية) و`failed`، أو أي نص آخر كما هو. ومع كل حالة `errors` و`conversation` و`pricing` عندما ترسلها Meta. وقد تصل الحالات متأخرة أو بغير ترتيب: احتفظ بأبعدها تقدمًا، ولا تضع `sent` متأخرة مكان `failed`، وتوقّع `read` بلا `delivered`. ونادرًا ما تأتي لرسالة واحدة [`delivered` و`failed` معًا](https://developers.facebook.com/documentation/business-messaging/whatsapp/support#conflicting-message-delivery-status): معنى ذلك أنها وصلت إلى جهاز واحد على الأقل من أجهزة المستخدم. وفي `events.errors` الأخطاء التي على مستوى الـ webhook.
 - **ما تُرك:** العناصر التي لا يمكن استعمالها، مثل عنصر بلا معرّف أو بتاريخ خاطئ، تُذكر في `events.skipped` بدل أن يتوقف التحليل.
 - **التكرار:** قد يصل الـ webhook أكثر من مرة، وتعيد Meta المحاولة إلى 7 أيام. احذف المكرر من الرسائل بـ `id`، ومن الحالات بـ `id` مع `status`، ومعهما المشارك في الرسالة المرسلة إلى مجموعة (`participantUserId`، أو `participantId` إذا غاب). أجب بـ 200 بسرعة ثم اعمل بعدها.
 - **حقول الـ webhook الأخرى:** لا يُحلَّل إلا الحقل `messages`. فإذا اشتركت في غيره، مثل `message_template_status_update` أو `user_preferences`، كانت النتائج فارغة: ارفض الطلب ما لم ترجع <code dir="ltr">verifySignature()</code> القيمة `true`، واقرأ الجسم بنفسك. وافعل مثل ذلك مع ما قد تضعه Meta بجانب الرسائل في هذا الحقل: `user_actions` ([النقرات على رسالة تسويقية](https://developers.facebook.com/documentation/business-messaging/whatsapp/marketing-messages/track-click-events)) و`conversation_context` ([ملخص للمحادثة](https://developers.facebook.com/documentation/business-messaging/whatsapp/conversation-routing/conversation-context)).
@@ -329,7 +329,7 @@ for await (const { name, language, status } of client.listTemplates({ messagingA
 
 كلها ترث `WaseelError`. ولا ترجع المكتبة نتيجة مزيفة أبدًا: إذا نقص شيء رمت خطأ.
 
-إذا لم يكن في خطأ الإرسال `code` فقد تكون الرسالة أُرسلت رغم ذلك: انقطع الاتصال أو انتهت المهلة (`status` هي 0)، أو فشل خادم في الطريق (مثل 502)، أو لم يكن في الجواب معرّف الرسالة (200). وإذا أرسلتها مرة أخرى فقد يستلمها الزبون مرتين. وإذا كنت قد وضعت لها `callbackData` فالحالة التي تعيده لاحقًا تبيّن أن Meta قبلتها. وإذا كانت هذه الحالة `failed` فالرسالة لم تصل.
+إذا لم يكن في خطأ الإرسال `code` فقد تكون الرسالة أُرسلت رغم ذلك: انقطع الاتصال أو انتهت المهلة (`status` هي 0)، أو فشل خادم في الطريق (مثل 502)، أو لم يكن في الجواب معرّف الرسالة (200). وإذا أرسلتها مرة أخرى فقد يستلمها الزبون مرتين. وإذا كنت قد وضعت لها `callbackData` فالحالة التي تعيده لاحقًا تبيّن أن Meta قبلتها. وإذا كانت هذه الحالة `failed` ولم تأتِ `delivered` ولا `read` فالرسالة لم تصل.
 
 نجاح الإرسال يعني أن Meta قبلت الرسالة، لا أنها وصلت. فقد تفشل لاحقًا: ترسل Meta عندها webhook بالحالة `failed`، وفي `id` منها قيمة `messageId` التي رجعت من الإرسال، وفي `errors` السبب. راقب `events.statuses` من أجل ذلك.
 

@@ -339,7 +339,9 @@ export interface MessageStatusEvent {
   /**
    * `sent`, `delivered`, `read`, `played` (a voice message), `failed`, or another string kept as
    * received. Statuses can arrive out of order: keep the one furthest along, and never replace
-   * `failed` with a late `sent`. `read` can arrive without a `delivered` before it.
+   * `failed` with a late `sent`. `read` can arrive without a `delivered` before it. A message that gets both
+   * `delivered` and `failed` has reached at least one device of the user:
+   * https://developers.facebook.com/documentation/business-messaging/whatsapp/support#conflicting-message-delivery-status
    */
   status: string;
   /** One-second resolution, so it cannot order two statuses on its own. */

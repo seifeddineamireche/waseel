@@ -1,9 +1,7 @@
-// Each name is written out, because a minifier renames classes.
-
 export class WaseelError extends Error {
-  override name = 'WaseelError';
   constructor(message: string, options?: { cause?: unknown }) {
     super(message, options);
+    this.name = NAMES.get(new.target) ?? new.target.name;
   }
 }
 
@@ -11,16 +9,13 @@ export class WaseelError extends Error {
  * An option is missing or malformed: an empty token or secret, a bad defaultCountryCode, or keyword
  * rules that cannot work.
  */
-export class ConfigurationError extends WaseelError {
-  override name = 'ConfigurationError';
-}
+export class ConfigurationError extends WaseelError {}
 
 /**
  * A value is invalid, for example a button title that is too long, a phone number or a date.
  * `issues` lists every problem. Nothing was sent.
  */
 export class MessageInputError extends WaseelError {
-  override name = 'MessageInputError';
   readonly issues: string[];
   constructor(issues: string[]) {
     super(`Invalid message: ${issues.join('; ')}`);
@@ -34,7 +29,6 @@ export class MessageInputError extends WaseelError {
  * https://developers.facebook.com/documentation/business-messaging/whatsapp/support/error-codes
  */
 export class WhatsAppApiError extends WaseelError {
-  override name = 'WhatsAppApiError';
   /**
    * HTTP status, or 0 after a network error or a timeout. After 0 the request may still have reached
    * Meta, so a message sent again can arrive twice.
@@ -73,6 +67,13 @@ export class WhatsAppApiError extends WaseelError {
 }
 
 /** A webhook failed its signature or verify-token check, or is not a WhatsApp webhook. */
-export class WebhookVerificationError extends WaseelError {
-  override name = 'WebhookVerificationError';
-}
+export class WebhookVerificationError extends WaseelError {}
+
+/** Written out, because a minifier renames classes. A class of yours that extends one of these has its own name. */
+const NAMES = new Map<unknown, string>([
+  [WaseelError, 'WaseelError'],
+  [ConfigurationError, 'ConfigurationError'],
+  [MessageInputError, 'MessageInputError'],
+  [WhatsAppApiError, 'WhatsAppApiError'],
+  [WebhookVerificationError, 'WebhookVerificationError']
+]);

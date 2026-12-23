@@ -16,11 +16,23 @@ test('WaseelError: is an Error and carries its own class name', () => {
   assert.equal(err.message, 'boom');
 });
 
-test('the names are written out, because a minifier renames classes', () => {
+test('the names stay when a minifier renames the classes', async () => {
   const source = readFileSync(new URL('../src/errors.js', import.meta.url), 'utf8');
-  for (const name of ['WaseelError', 'ConfigurationError', 'MessageInputError', 'WhatsAppApiError', 'WebhookVerificationError']) {
-    assert.ok(source.includes(`name = '${name}'`), name);
+  const renamed = source.replace(/\b([A-Z]\w+)Error\b(?!')/g, '$1');
+  const classes = (await import(`data:text/javascript,${encodeURIComponent(renamed)}`)) as Record<string, new (value: never) => Error>;
+  for (const name of ['Waseel', 'Configuration', 'MessageInput', 'WhatsAppApi', 'WebhookVerification']) {
+    const Renamed = classes[name];
+    assert.ok(Renamed, name);
+    assert.equal(new Renamed([] as never).name, `${name}Error`);
   }
+});
+
+test('a class that extends an error has its own name', () => {
+  class QuotaError extends WhatsAppApiError {}
+  const err = new QuotaError(429, 'slow down');
+  assert.equal(err.name, 'QuotaError');
+  assert.equal(String(err), 'QuotaError: slow down');
+  assert.ok(err instanceof WhatsAppApiError);
 });
 
 test('WaseelError: keeps the cause', () => {

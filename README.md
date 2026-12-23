@@ -246,7 +246,7 @@ if (message.type === 'image') {
 - The type, the content and the `filename` of an incoming file are chosen by its sender. Never use `filename` as a path on your server.
 - The access token goes with every download, so waseel only contacts `lookaside.fbsbx.com`, the media host in Meta's documentation, and the host of a `baseUrl` that you set. For a file anywhere else, even on the Graph API itself, it throws a `ConfigurationError` that names the host. If you trust that host, list it in the client option `mediaHosts`.
 - An upload over Meta's size for its type is refused before it starts: 5 MB for an image, 16 MB for audio and video, 100 MB for anything else.
-- `getMedia(id)` returns the address, type and size of a file, and `deleteMedia(id)` deletes it. A large file on a slow connection can need more than the usual 30 seconds: pass `{ timeoutMs }` after the file or the message.
+- `getMedia(id)` returns the address, type and size of a file, and `deleteMedia(id)` deletes it. A large file on a slow connection can need more than the usual 30 seconds: pass `{ timeoutMs }` after the file or the message. Node's own `fetch` gives up an upload after 5 minutes all the same. For a longer one, give the client a `fetch` without that limit, such as the one of the npm package undici with `new Agent({ headersTimeout: 0, bodyTimeout: 0 })` as its `dispatcher`.
 
 ## Webhooks
 

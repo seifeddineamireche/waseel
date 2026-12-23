@@ -54,7 +54,8 @@ export interface MediaSource {
 export interface MediaTransferOptions {
   /**
    * Timeout of each request in milliseconds, in place of the client's `timeoutMs`: a large file can take longer.
-   * A download can need three requests, when the address has expired.
+   * A download can need three requests, when the address has expired. Node's own `fetch` gives up an upload
+   * after 5 minutes, also when this is longer: see the README.
    */
   timeoutMs?: number | undefined;
 }

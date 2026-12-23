@@ -251,8 +251,10 @@ export interface IncomingOrderMessage extends IncomingMessageBase {
 }
 
 /**
- * A user changed their phone number or their user id. Replace what you stored for them: `from` is the
- * old number, and `userId`, `waId` and `contactName` are undefined because Meta sends no contact here.
+ * A user changed their phone number, and with it their user id. Replace both where you stored them. `from` is
+ * the old number. Without a `newWaId`, as in `user_changed_user_id`, Meta does not tell you the new number:
+ * delete the one you stored, which can belong to someone else later, and write to `newUserId`. `userId`,
+ * `waId` and `contactName` are undefined, because Meta sends no contact here.
  * https://developers.facebook.com/documentation/business-messaging/whatsapp/webhooks/reference/messages/system
  */
 export interface IncomingSystemMessage extends IncomingMessageBase {

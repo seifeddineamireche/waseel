@@ -30,12 +30,13 @@ export class MessageInputError extends WaseelError {
  * https://developers.facebook.com/documentation/business-messaging/whatsapp/support/error-codes
  */
 export class WhatsAppApiError extends WaseelError {
-  /**
-   * HTTP status, or 0 after a network error or a timeout. After 0 the request may still have reached
-   * Meta, so a message sent again can arrive twice.
-   */
+  /** HTTP status, or 0 after a network error or a timeout. */
   readonly status: number;
-  /** `error.code`, such as 131047. */
+  /**
+   * `error.code`, such as 131047. Without it Meta did not clearly refuse the message: the connection broke
+   * or the time ran out, a server on the way failed, or the answer had no message id. The message may have
+   * been sent, so if you send it again it can arrive twice.
+   */
   readonly code: number | undefined;
   /** `error.error_subcode`. Meta calls it deprecated and does not return it from v16.0 on. */
   readonly subcode: number | undefined;

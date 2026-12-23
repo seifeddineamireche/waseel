@@ -29,13 +29,17 @@ test('normalizePhone: parentheses and dots', () => {
 
 test('normalizePhone: a number that a spreadsheet saved as a decimal is refused, because its .0 would add a digit', () => {
   const saudi = { defaultCountryCode: '966', nationalNumberLength: 9 };
-  for (const input of ['966501234567.0', '+966501234567.0', '501234567.0', '501234567.00', ' ٩٦٦٥٠١٢٣٤٥٦٧.٠ ']) {
+  for (const input of [
+    '966501234567.0', '+966501234567.0', '501234567.0', '501234567.00', ' ٩٦٦٥٠١٢٣٤٥٦٧.٠ ',
+    '501234567.0000', '966 50 123 4567.0', '+966-50-123-4567.0'
+  ]) {
     assert.throws(() => normalizePhone(input, saudi), /phone number ends in \.0/, input);
   }
   // Dots that people write between the groups of a number.
   assert.equal(normalizePhone('+33 1.23.45.67.00'), '33123456700');
   assert.equal(normalizePhone('01 23 45 67.00', { defaultCountryCode: '33' }), '33123456700');
   assert.equal(normalizePhone('966.501.234.500'), '966501234500');
+  assert.equal(normalizePhone('+352 26.12.34.0'), '3522612340');
   assert.equal(normalizePhone('+49 89 1234567.01'), '4989123456701');
 });
 
@@ -92,6 +96,61 @@ test('normalizePhone: a plus sign inside brackets', () => {
   assert.throws(() => normalizePhone('(966+) 50 123 4567'), MessageInputError);
 });
 
+test('normalizePhone: a plus after the number, as people type it in right-to-left text, counts as one in front', () => {
+  for (const input of ['966501234567+', '٩٦٦٥٠١٢٣٤٥٦٧+', '966 50 123 4567 +', '(966) 050 123 4567+', '\u200F966501234567+\u200F']) {
+    assert.equal(normalizePhone(input), '966501234567', input);
+    assert.equal(normalizePhone(input, { defaultCountryCode: '213', nationalNumberLength: 12 }), '966501234567', input);
+  }
+  assert.throws(() => normalizePhone('0501234567+', { defaultCountryCode: '966' }), /must not start with 0/);
+});
+
+test('normalizePhone: + and 00 together, as a form that puts a + in front gives them', () => {
+  for (const input of ['+00966501234567', '+ 00 966 50 123 4567', '(+00966) 050 123 4567']) assert.equal(normalizePhone(input), '966501234567', input);
+});
+
+test('normalizePhone: a plus in the middle is named as the problem', () => {
+  for (const input of ['966+501234567', '(966+) 50 123 4567', '00+966501234567', '++966501234567', '+966501234567+', '+966501234567 +966507654321']) {
+    assert.throws(() => normalizePhone(input), /has a \+ in the wrong place/, input);
+  }
+  assert.throws(() => normalizePhone('+966x501234567'), /characters other than digits/);
+});
+
+test('normalizePhone: 011, 0011 and 001, which some countries dial before a foreign number, are refused and not read as country code 1', () => {
+  const cases: [string, string?][] = [
+    ['0011 966 50 123 4567'],
+    ['0011 966 50 123 4567', '61'],
+    ['001 966 50 123 4567', '65'],
+    ['011 966 50 123 4567', '1'],
+    ['011 964 770 123 4567', '1'],
+    ['011 33 6 12 34 56 78', '1'],
+    ['0011 298 211234'], // 11 digits as well, but no area code starts with a 1
+    ['001 212 555 012'] // a digit is missing
+  ];
+  for (const [input, defaultCountryCode] of cases) {
+    assert.throws(() => normalizePhone(input, { defaultCountryCode }), /country code 1 has 10 digits after it.* not with 011, 0011 or 001/, input);
+  }
+  assert.equal(normalizePhone('001 212 555 0123'), '12125550123');
+  assert.equal(normalizePhone('0 212 555 0123', { defaultCountryCode: '1' }), '12125550123');
+  assert.equal(normalizePhone('00 1 (0) 212 555 0123'), '12125550123');
+});
+
+test('normalizePhone: a 0 before the default country code is refused, because one more 0 or a + was meant', () => {
+  const cases: [string, string][] = [
+    ['0966501234567', '966'],
+    ['0 213 550 12 34 56', '213'],
+    ['0201012345678', '20'],
+    ['096512345678', '965'],
+    ['096170123456', '961']
+  ];
+  for (const [input, defaultCountryCode] of cases) {
+    assert.throws(() => normalizePhone(input, { defaultCountryCode }), new RegExp(`write \\+ or 00 before country code ${defaultCountryCode}`), input);
+  }
+  // National numbers can start with the digits of their own country code.
+  assert.equal(normalizePhone('0 9198765432', { defaultCountryCode: '91' }), '919198765432');
+  assert.equal(normalizePhone('0491 1234567', { defaultCountryCode: '49' }), '494911234567');
+  assert.equal(normalizePhone('055 99912 3456', { defaultCountryCode: '55' }), '5555999123456');
+});
+
 test('normalizePhone: each refusal says what is wrong', () => {
   const cases: [unknown, RegExp][] = [
     [undefined, /must be a string/],
@@ -145,7 +204,7 @@ test('normalizePhone: Hungary dials 06 before a national number, not 0', () => {
   assert.equal(normalizePhone('06 20 123 4567', hu), '36201234567');
 });
 
-test('normalizePhone: the 8 dialled before national numbers in Russia, Kazakhstan, Belarus and Turkmenistan', () => {
+test('normalizePhone: the 8 dialled before national numbers in Russia, Kazakhstan, Belarus, Lithuania and Turkmenistan', () => {
   const ru = { defaultCountryCode: '7', nationalNumberLength: 10 };
   // Without the option 8 495 ... reads as a number in Vietnam (84).
   for (const input of ['8 (495) 123-45-67', '495 123 45 67', '+7 495 123-45-67', '74951234567']) {
@@ -154,8 +213,30 @@ test('normalizePhone: the 8 dialled before national numbers in Russia, Kazakhsta
   assert.equal(normalizePhone('84951234567', { defaultCountryCode: '7' }), '84951234567');
   assert.equal(normalizePhone('8 029 492-84-06', { defaultCountryCode: '375', nationalNumberLength: 9 }), '375294928406');
   assert.equal(normalizePhone('8 65 12 34 56', { defaultCountryCode: '993', nationalNumberLength: 8 }), '99365123456');
+  // Lithuania dials 0 now. Older lists have an 8, which would read as China (86) or Hong Kong (852).
+  for (const input of ['8 612 34567', '(8 612) 34567', '0 612 34567', '612 34567']) {
+    assert.equal(normalizePhone(input, { defaultCountryCode: '370', nationalNumberLength: 8 }), '37061234567', input);
+  }
+  assert.equal(normalizePhone('(8 5) 212 3456', { defaultCountryCode: '370', nationalNumberLength: 8 }), '37052123456');
   // Elsewhere an 8 in front has no such meaning.
   assert.equal(normalizePhone('8613812345678', { defaultCountryCode: '213', nationalNumberLength: 12 }), '8613812345678');
+});
+
+test('normalizePhone: the 8 left after the country code is dropped where the number is one digit too long with it', () => {
+  const cases: [string, string][] = [
+    ['+7 8 912 345-67-89', '79123456789'],
+    ['+7 (8701) 123 45 67', '77011234567'],
+    ['007 8 912 345 67 89', '79123456789'],
+    ['+375 8 029 491-19-11', '375294911911'],
+    ['+370 8 612 34567', '37061234567'],
+    ['+993 8 65 123456', '99365123456'],
+    // Numbers that start with an 8 of their own.
+    ['+7 800 555 35 35', '78005553535'],
+    ['+375 800 100 00 00', '3758001000000'],
+    ['+370 800 12345', '37080012345']
+  ];
+  for (const [input, expected] of cases) assert.equal(normalizePhone(input), expected, input);
+  assert.equal(normalizePhone('7 8 912 345-67-89', { defaultCountryCode: '7', nationalNumberLength: 10 }), '79123456789');
 });
 
 test('normalizePhone: a trunk 0 left after the country code is dropped', () => {
@@ -167,6 +248,7 @@ test('normalizePhone: a trunk 0 left after the country code is dropped', () => {
     ['+44 07911 123456', '447911123456'],
     ['+20 010 1234 5678', '201012345678'],
     ['+91 09876543210', '919876543210'],
+    ['+375 (029) 491-19-11', '375294911911'],
     ['+966 (0) 050 123 4567', '966501234567']
   ];
   for (const [input, expected] of cases) assert.equal(normalizePhone(input), expected, input);

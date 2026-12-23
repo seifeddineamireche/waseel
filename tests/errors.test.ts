@@ -42,6 +42,24 @@ test('a class that extends an error has its own name', () => {
   assert.equal(String(new OrderError(['no items'])), 'order error: Invalid message: no items');
 });
 
+test('the getter of a name can use the fields of its class, which exist only after the constructor', () => {
+  class StepError extends MessageInputError {
+    readonly #step: string;
+    constructor(step: string, issues: string[]) {
+      super(issues);
+      this.#step = step;
+    }
+    override get name(): string {
+      return `${this.#step} (${this.issues.length})`;
+    }
+  }
+  class PaymentError extends StepError {}
+  for (const err of [new StepError('payment', ['no card']), new PaymentError('payment', ['no card'])]) {
+    assert.equal(String(err), 'payment (1): Invalid message: no card');
+    assert.ok(err instanceof MessageInputError);
+  }
+});
+
 test('WaseelError: keeps the cause', () => {
   const cause = new Error('inner');
   const err = new WaseelError('outer', { cause });

@@ -1,8 +1,14 @@
+/** Whether a class that extends an error defines a `name` itself, such as a getter. */
+function definesName(prototype: object | null): boolean {
+  if (prototype === null || prototype === Error.prototype) return false;
+  return Object.hasOwn(prototype, 'name') || definesName(Object.getPrototypeOf(prototype) as object | null);
+}
+
 export class WaseelError extends Error {
   constructor(message: string, options?: { cause?: unknown }) {
     super(message, options);
-    // A class of yours can have a `name` of its own, also as a getter, which an assignment would trip over.
-    if (this.name === 'Error') this.name = NAMES.get(new.target) ?? new.target.name;
+    // A getter of yours would refuse the assignment. It is not even read here: it can use fields that do not exist yet.
+    if (!definesName(new.target.prototype as object)) this.name = NAMES.get(new.target) ?? new.target.name;
   }
 }
 

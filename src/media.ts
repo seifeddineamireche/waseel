@@ -153,11 +153,13 @@ export function mediaOrigins(mediaHosts: unknown): Set<string> {
  */
 export function checkMediaUrl(url: string, origins: Set<string>): string {
   if (!URL.canParse(url)) throw new MessageInputError(['the media url is not a valid URL']);
-  const { origin, href } = new URL(url);
+  const { origin, protocol, href } = new URL(url);
   if (!origins.has(origin)) {
-    throw new ConfigurationError(
-      `the media is on ${origin}, which is not a media host: add its host to mediaHosts if you trust it with the access token`
-    );
+    const advice =
+      protocol === 'https:'
+        ? 'add its host to mediaHosts if you trust it with the access token'
+        : 'only https, or the origin of your baseUrl, can get the access token';
+    throw new ConfigurationError(`the media is on ${origin}, which is not a media host: ${advice}`);
   }
   return href;
 }

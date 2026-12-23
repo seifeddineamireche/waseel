@@ -375,9 +375,12 @@ test('downloadMedia: hosts in mediaHosts, and the one of a baseUrl that is not t
   for (const url of ['https://media.example.com/file', 'https://cdn.example.com:8443/file', FILE]) {
     await extra.client.downloadMedia({ mediaId: MEDIA_ID, url });
   }
-  for (const url of ['https://sub.media.example.com/file', 'http://media.example.com/file']) {
-    await assert.rejects(extra.client.downloadMedia({ mediaId: MEDIA_ID, url }), ConfigurationError);
-  }
+  await assert.rejects(extra.client.downloadMedia({ mediaId: MEDIA_ID, url: 'https://sub.media.example.com/file' }), ConfigurationError);
+  // The host is in the list, so the advice to add it there would lead nowhere.
+  await assert.rejects(extra.client.downloadMedia({ mediaId: MEDIA_ID, url: 'http://media.example.com/file' }), {
+    name: 'ConfigurationError',
+    message: 'the media is on http://media.example.com, which is not a media host: only https, or the origin of your baseUrl, can get the access token'
+  });
   assert.equal(extra.calls.length, 3);
   for (const mediaHosts of ['media.example.com', ['https://media.example.com'], ['media.example.com/path'], ['*.example.com'], ['*'], [''], [7], [null]]) {
     assert.throws(() => setup([], { mediaHosts: mediaHosts as string[] }), /mediaHosts must be a list of host names/, JSON.stringify(mediaHosts));

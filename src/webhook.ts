@@ -81,7 +81,8 @@ export interface IncomingMessageBase {
   from: string | undefined;
   /**
    * Business-scoped user id (`from_user_id`). Meta advises identifying users by this id. It changes when
-   * the user changes their phone number: a `system` message then gives the old and the new one.
+   * the user changes their phone number: a `system` message then gives the new one, and the old one when
+   * Meta can tell.
    */
   userId: string | undefined;
   /**

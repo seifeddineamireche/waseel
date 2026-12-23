@@ -265,6 +265,7 @@ test('downloadMedia: an incoming message is downloaded from its own address, or 
 test('downloadMedia: a message to another of your numbers is looked up with that number', async () => {
   const cases: [phoneNumberId: string | undefined, asked: string][] = [
     ['555', '555'],
+    [' 555\n', '555'],
     ['', PHONE_ID], // what the message has when the webhook does not name the number
     [undefined, PHONE_ID]
   ];

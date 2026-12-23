@@ -830,7 +830,7 @@ export class WhatsAppClient {
     checkMediaId(issues, mediaId);
     const { maxBytes = DEFAULT_MAX_DOWNLOAD_BYTES } = optionsOf(issues, opts);
     // An incoming message has "" when the webhook did not name the number.
-    if (phoneNumberId !== undefined && phoneNumberId !== '') digitsOnly(issues, 'phoneNumberId', phoneNumberId);
+    const numberId = phoneNumberId === undefined || phoneNumberId === '' ? undefined : digitsOnly(issues, 'phoneNumberId', phoneNumberId);
     if (!Number.isSafeInteger(maxBytes) || maxBytes < 1) issues.push('maxBytes must be a whole number from 1');
     fail(issues);
     const http = this.#httpFor(opts);
@@ -844,7 +844,7 @@ export class WhatsAppClient {
         if (!(err instanceof WhatsAppApiError) || err.status !== 404) throw err;
       }
     }
-    return download((await this.#mediaInfo(mediaId, phoneNumberId, opts)).url);
+    return download((await this.#mediaInfo(mediaId, numberId, opts)).url);
   }
 
   /**
@@ -914,11 +914,11 @@ export class WhatsAppClient {
   }
 
   /** With `phone_number_id`, Meta refuses media that belongs to another phone number. */
-  #mediaPath(mediaId: string, phoneNumberId = ''): string {
+  #mediaPath(mediaId: string, phoneNumberId = this.phoneNumberId): string {
     const issues: string[] = [];
     checkMediaId(issues, mediaId);
     fail(issues);
-    return `${mediaId}?phone_number_id=${phoneNumberId || this.phoneNumberId}`;
+    return `${mediaId}?phone_number_id=${phoneNumberId}`;
   }
 
   /**

@@ -4,6 +4,7 @@ import { inspect } from 'node:util';
 import {
   DEFAULT_GRAPH_API_VERSION,
   WhatsAppClient,
+  type TemplateMessage,
   type WhatsAppClientOptions
 } from '../src/client.js';
 import { ConfigurationError, MessageInputError, WhatsAppApiError } from '../src/errors.js';
@@ -232,6 +233,75 @@ test('sendTemplate: language object with policy, no components, and validation',
   assert.deepEqual(template, { name: 'hello', language: { code: 'en_US', policy: 'deterministic' } });
   const err = await refused(client.sendTemplate(TO, { name: ' ', language: '' }));
   assert.equal(err.issues.length, 2);
+});
+
+// The type checker reads these as well: each is a send example of Meta's page of that template.
+const DOCUMENTED_COMPONENTS: Record<string, NonNullable<TemplateMessage['components']>> = {
+  coupon: [
+    { type: 'body', parameters: [{ type: 'text', parameter_name: 'coupon_code', text: 'WINTER25' }] },
+    { type: 'button', sub_type: 'copy_code', index: 1, parameters: [{ type: 'coupon_code', coupon_code: 'WINTER25' }] }
+  ],
+  'limited-time offer': [
+    { type: 'header', parameters: [{ type: 'image', image: { id: '1602186516975000' } }] },
+    { type: 'limited_time_offer', parameters: [{ type: 'limited_time_offer', limited_time_offer: { expiration_time_ms: 1209600000 } }] },
+    { type: 'button', sub_type: 'copy_code', index: 0, parameters: [{ type: 'coupon_code', coupon_code: 'CARIBE25' }] },
+    { type: 'button', sub_type: 'url', index: 1, parameters: [{ type: 'text', text: 'n3mtql' }] }
+  ],
+  carousel: [
+    { type: 'body', parameters: [{ type: 'text', text: 'Pablo' }] },
+    {
+      type: 'carousel',
+      cards: [
+        {
+          card_index: 0,
+          components: [
+            { type: 'header', parameters: [{ type: 'image', image: { id: '1558081531584829' } }] },
+            { type: 'button', sub_type: 'quick_reply', index: '0', parameters: [{ type: 'payload', payload: 'more-aloes' }] }
+          ]
+        }
+      ]
+    }
+  ],
+  authentication: [
+    { type: 'body', parameters: [{ type: 'text', text: 'J$FpnYnP' }] },
+    { type: 'button', sub_type: 'url', index: '0', parameters: [{ type: 'text', text: 'J$FpnYnP' }] }
+  ],
+  'template media': [
+    {
+      type: 'body',
+      parameters: [
+        { type: 'currency', currency: { fallback_value: 'VALUE', code: 'USD', amount_1000: 1000 } },
+        { type: 'date_time', date_time: { fallback_value: 'MONTH DAY, YEAR' } }
+      ]
+    }
+  ],
+  'voice call': [
+    { type: 'button', sub_type: 'voice_call', parameters: [{ type: 'ttl_minutes', ttl_minutes: 100 }, { type: 'payload', payload: 'payload data' }] }
+  ],
+  'single product': [
+    { type: 'header', parameters: [{ type: 'product', product: { product_retailer_id: 'nqryix03ez', catalog_id: '194836987003835' } }] }
+  ],
+  flow: [{ type: 'button', sub_type: 'flow', index: '0', parameters: [{ type: 'action', action: { flow_token: 'FLOW_TOKEN' } }] }],
+  booking: [
+    {
+      type: 'button',
+      sub_type: 'booking_status',
+      index: 0,
+      parameters: [{ type: 'action', action: { booking_status: { start_datetime: '2025-07-10T09:30:00-04:00', location: '456 Elm Street' } } }]
+    }
+  ],
+  'group invite': [{ type: 'body', parameters: [{ type: 'group_id', group_id: '<GROUP_ID>' }] }]
+};
+
+test('sendTemplate: every documented kind of component can be written, and is sent as given', async () => {
+  const { client, calls } = setup();
+  for (const [kind, components] of Object.entries(DOCUMENTED_COMPONENTS)) {
+    await client.sendTemplate(TO, { name: 'n', language: 'en_US', components });
+    assert.deepEqual((calls.at(-1)?.body.template as { components: unknown }).components, components, kind);
+  }
+  // @ts-expect-error A misspelled button is still an error for the type checker.
+  const misspelled: TemplateMessage['components'] = [{ type: 'button', sub_type: 'copycode', index: 0, parameters: [] }];
+  assert.ok(misspelled);
 });
 
 test('sendTemplate: the name follows the documented rules', async () => {

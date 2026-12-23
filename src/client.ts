@@ -97,14 +97,19 @@ export interface ReplyOption {
   replyTo?: string;
 }
 
-/**
- * Parameter of a template component. The `text`, `image`, `video`, `document`, `location` and
- * `payload` shapes are shown in Meta's template pages; `currency` and `date_time` follow the
- * parameter types the docs list (the pages fetched did not print their fields, so check them against
- * https://developers.facebook.com/documentation/business-messaging/whatsapp/templates/overview ).
- */
+/** Media by uploaded id (recommended by Meta) or by public link. Exactly one of them. */
 export type TemplateMediaRef = { id: string; link?: undefined } | { link: string; id?: undefined };
 
+/**
+ * A value for a variable of the template. Each template page of Meta shows the ones it needs, under
+ * https://developers.facebook.com/documentation/business-messaging/whatsapp/templates/ :
+ * - `text`, `image`, `currency` and `date_time`: template-media. `parameter_name` is for templates
+ *   with named variables.
+ * - `payload`: marketing-templates/media-card-carousel-templates
+ * - `coupon_code`: marketing-templates/coupon-templates (at most 20 characters)
+ * - `limited_time_offer`: marketing-templates/limited-time-offer-templates. The time is a UNIX
+ *   timestamp in milliseconds, such as Date.now() + 86_400_000.
+ */
 export type TemplateParameter =
   | { type: 'text'; text: string; parameter_name?: string }
   | {
@@ -117,24 +122,58 @@ export type TemplateParameter =
   | { type: 'video'; video: TemplateMediaRef }
   | { type: 'document'; document: TemplateMediaRef & { filename?: string } }
   | { type: 'location'; location: { latitude: string; longitude: string; name?: string; address?: string } }
-  | { type: 'payload'; payload: string };
+  | { type: 'payload'; payload: string }
+  | { type: 'coupon_code'; coupon_code: string }
+  | { type: 'limited_time_offer'; limited_time_offer: { expiration_time_ms: number } }
+  /** For a `voice_call` button: how long the button works. */
+  | { type: 'ttl_minutes'; ttl_minutes: number }
+  | { type: 'product'; product: { product_retailer_id: string; catalog_id: string } }
+  | { type: 'group_id'; group_id: string }
+  | { type: 'order_status'; order_status: Record<string, unknown> }
+  | { type: 'tap_target_configuration'; tap_target_configuration: { url: string; title: string }[] }
+  /** For the buttons that take an object, such as `flow` or `booking_status`. Meta's page of the button shows its fields. */
+  | { type: 'action'; action: Record<string, unknown> };
 
+/** A part of the template that has variables. Leave out a header or a body without variables. */
 export type TemplateComponent =
-  | { type: 'header' | 'body'; parameters: TemplateParameter[] }
+  | {
+      type: 'header' | 'body' | 'limited_time_offer' | 'order_status' | 'tap_target_configuration';
+      parameters: TemplateParameter[];
+    }
   | {
       type: 'button';
-      sub_type: 'quick_reply' | 'url';
-      /** Position of the button, as a string such as "0" (the docs show a string). */
-      index: string;
+      /** A one-time password goes in a `url` button, as Meta's authentication templates show. */
+      sub_type:
+        | 'quick_reply'
+        | 'url'
+        | 'copy_code'
+        | 'flow'
+        | 'CATALOG'
+        | 'mpm'
+        | 'booking_status'
+        | 'order_details'
+        | 'payment_request';
+      /** Position of the button, from 0. Meta's pages show both 0 and "0". */
+      index: string | number;
       parameters: TemplateParameter[];
-    };
+    }
+  | { type: 'button'; sub_type: 'voice_call'; index?: string | number; parameters: TemplateParameter[] };
+
+/**
+ * The cards of a carousel template, next to its `body` component.
+ * https://developers.facebook.com/documentation/business-messaging/whatsapp/templates/marketing-templates/media-card-carousel-templates
+ */
+export interface TemplateCarousel {
+  type: 'carousel';
+  cards: { /** Position of the card, from 0. */ card_index: number; components: TemplateComponent[] }[];
+}
 
 export interface TemplateMessage {
   /** Name of an approved template. */
   name: string;
   /** Language code such as `ar` or `en_US`, or `{ code, policy }`. */
   language: string | { code: string; policy?: 'deterministic' };
-  components?: TemplateComponent[];
+  components?: (TemplateComponent | TemplateCarousel)[];
 }
 
 export interface ReplyButton {
@@ -359,7 +398,12 @@ export class WhatsAppClient {
   /**
    * Sends an approved template (needed outside the customer service window).
    * https://developers.facebook.com/documentation/business-messaging/whatsapp/templates/overview
-   * The docs fetched give no length limits for template parameters, so none are checked here.
+   *
+   * The components are sent as given. Their limits depend on the kind and the text of the template,
+   * which only Meta knows, such as 15 characters for a one-time password. Percent-encode the value of a
+   * link button yourself, for example with encodeURIComponent(), but not a one-time password:
+   * https://developers.facebook.com/documentation/business-messaging/whatsapp/templates/components
+   * With `replyTo`, WhatsApp does not show the quoted message above a template.
    */
   async sendTemplate(to: string, template: TemplateMessage, opts: ReplyOption = {}): Promise<SendResult> {
     const issues: string[] = [];

@@ -3,6 +3,10 @@ import { ConfigurationError } from './errors.js';
 // Diacritics in their isolated presentation forms, found in text copied from PDFs. NFKC would turn
 // each one into a space and a mark, and so split the word.
 const ISOLATED_MARKS_RX = /[\uFC5E-\uFC63\uFE70-\uFE7F]/g;
+// Marks after the first 30 on one letter. NFKC sorts the marks of a letter, and a long run of them
+// can block the process. 30 is the limit of Unicode's Stream-Safe Text Format:
+// https://www.unicode.org/reports/tr15/#Stream_Safe_Text_Format
+const EXCESS_MARKS_RX = /(\p{M}{30})\p{M}+/gu;
 // Every Arabic combining mark (diacritics and Quranic signs), tatweel U+0640, and the small waw and
 // yeh of Quranic text, U+06E5 and U+06E6.
 const MARKS_RX = /[\u0640\u06E5\u06E6]|(?=\p{Script_Extensions=Arabic})\p{M}/gu;
@@ -35,6 +39,7 @@ const STRAY_MARKS_RX = /(^|\s)\p{M}+/gu;
 export function normalizeArabic(text: string): string {
   return String(text ?? '')
     .replace(ISOLATED_MARKS_RX, '')
+    .replace(EXCESS_MARKS_RX, '$1')
     .normalize('NFKC')
     .replace(INVISIBLE_RX, '')
     .replace(MARKS_RX, '')

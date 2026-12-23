@@ -93,7 +93,7 @@ before(async () => {
       WHATSAPP_VERIFY_TOKEN: VERIFY_TOKEN,
       WHATSAPP_APP_SECRET: SECRET
     },
-    execArgv: [],
+    execArgv: ['--max-old-space-size=64'], // so that memory an attacker can take shows up here
     stdio: ['ignore', 'ignore', 'ignore', 'ipc']
   });
   port = await new Promise<number>((resolve, reject) => {
@@ -193,6 +193,19 @@ test('README server: a body over the limit is refused, and the connection is clo
   assert.ok(closedByServer, 'the connection was left open');
   // The system may drop the answer when the connection closes while the body is still being sent.
   if (answer !== '') assert.match(answer, /^HTTP\/1\.1 413 /);
+  await assertStillServing();
+});
+
+test('README server: an unsigned body sent one byte at a time does not use up the memory', async () => {
+  const { answer } = await raw(
+    Buffer.concat([
+      Buffer.from('POST /webhook HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\nTransfer-Encoding: chunked\r\n\r\n'),
+      Buffer.alloc(6 * 1024 * 1024, '1\r\na\r\n'),
+      Buffer.from('0\r\n\r\n')
+    ]),
+    60_000
+  );
+  assert.match(answer, /^HTTP\/1\.1 401 /);
   await assertStillServing();
 });
 

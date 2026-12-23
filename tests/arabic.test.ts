@@ -73,6 +73,15 @@ test('normalizeArabic: Quranic marks, isolated diacritics and accents without a 
   assert.equal(normalizeArabic('Café'), 'café', 'accents that belong to a letter stay');
 });
 
+test('normalizeArabic: a long run of diacritics does not block the process', () => {
+  // Unicode normalization sorts the marks after a letter, which took 3 seconds for a text of this size.
+  const text = `م${'\u0651'.repeat(32_768)}${'\u0650'.repeat(32_768)}رحبا`;
+  const start = performance.now();
+  assert.equal(normalizeArabic(text), 'مرحبا');
+  assert.ok(performance.now() - start < 1000);
+  assert.equal(normalizeArabic(`e\u0301 ${'x\u0323\u0301'}`), `\u00e9 ${'x\u0323\u0301'.normalize('NFKC')}`, 'normal accents are kept');
+});
+
 test("word mode: 'سعر' matches the whole word", () => {
   const hit = matchKeywords('كم سعر المنتج؟', [{ id: 'price', keywords: ['سعر'] }]);
   assert.equal(hit?.rule.id, 'price');

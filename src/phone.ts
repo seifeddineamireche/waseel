@@ -29,6 +29,8 @@ const NON_ASCII_DIGIT_RX = /[\u0660-\u0669\u06F0-\u06F9]/g;
 const DIRECTION_MARKS_RX = /[\u200E\u200F\u061C\u202A-\u202E\u2066-\u2069]/g;
 // After digit mapping, only digits and common separators may remain.
 const ALLOWED_RX = /^\+?[0-9\s\-().\u00A0]*$/;
+/** Far more than any way of writing 15 digits. It keeps the work on a hostile input small. */
+const MAX_INPUT_LENGTH = 200;
 
 /**
  * Country calling codes where a 0 in front of a number is only dialled inside the country, and no
@@ -165,6 +167,7 @@ export function normalizePhone(input: string, options: NormalizePhoneOptions = {
   if (typeof input !== 'string') {
     throw new MessageInputError(['phone number must be a string']);
   }
+  if (input.length > MAX_INPUT_LENGTH) throw new MessageInputError(['phone number is too long']);
   const defaultCode = options.defaultCountryCode;
   const nationalLengths = checkOptions(options);
 

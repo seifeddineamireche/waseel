@@ -70,6 +70,19 @@ test('normalizePhone: a plus sign inside brackets', () => {
   assert.throws(() => normalizePhone('(966+) 50 123 4567'), MessageInputError);
 });
 
+test('normalizePhone: a very long input is refused at once', () => {
+  // Each "(0)" removed used to uncover the next one: 100 KB of this took 20 seconds.
+  const nested = `+${'('.repeat(30_000)}${'0)'.repeat(30_000)}`;
+  const start = performance.now();
+  assert.throws(() => normalizePhone(nested), (err: unknown) => {
+    assert.ok(err instanceof MessageInputError);
+    assert.match(err.message, /too long/);
+    return true;
+  });
+  assert.ok(performance.now() - start < 1000);
+  assert.equal(normalizePhone(`\u202A+966 (0) 50 123 4567\u202C${' '.repeat(50)}`), '966501234567');
+});
+
 test('normalizePhone: bad defaultCountryCode throws ConfigurationError', () => {
   // The number 39 would drop the 0 that belongs to an Italian landline.
   for (const bad of ['+966', '0', '1234', '', 39 as unknown as string]) {

@@ -103,14 +103,15 @@ createServer(async (req, res) => {
       return void res.writeHead(200, { 'Content-Type': 'text/plain' }).end(challenge);
     }
 
-    const chunks: Buffer[] = [];
+    // One buffer: a list of chunks can take hundreds of times the size of the body.
+    const buffer = Buffer.allocUnsafe(MAX_BODY_BYTES);
     let size = 0;
     for await (const chunk of req) {
-      size += chunk.length;
-      if (size > MAX_BODY_BYTES) return void res.writeHead(413, { Connection: 'close' }).end();
-      chunks.push(chunk);
+      if (size + chunk.length > MAX_BODY_BYTES) return void res.writeHead(413, { Connection: 'close' }).end();
+      size += chunk.copy(buffer, size);
     }
-    const events = verifyWebhook({ body: Buffer.concat(chunks), headers: req.headers }, process.env.WHATSAPP_APP_SECRET!);
+    const body = buffer.subarray(0, size);
+    const events = verifyWebhook({ body, headers: req.headers }, process.env.WHATSAPP_APP_SECRET!);
     res.writeHead(200).end(); // answer quickly, then work
 
     for (const message of events.messages) {
@@ -127,7 +128,7 @@ createServer(async (req, res) => {
 }).listen(3000);
 ```
 
-Keep the `try` and the size limit in your own server: an error that escapes an async handler stops the process, and anyone can call this URL, because the signature can only be checked once the body has been read. After a 200, do not count on Meta sending the webhook again: hand the work to a queue if you cannot afford to lose a message.
+Keep the `try`, the size limit and the single buffer in your own server: an error that escapes an async handler stops the process, and anyone can call this URL, because the signature can only be checked once the body has been read. After a 200, do not count on Meta sending the webhook again: hand the work to a queue if you cannot afford to lose a message.
 
 `message.from` is the sender's phone number, which `sendText` accepts as it is. It can be missing for users who chose a WhatsApp username, so check it first. To recognize a person, use `message.userId`, as Meta advises: it is there with or without a phone number. A message with a `groupId` was written in a group, and `from` is the person who wrote it, so replying to `from` would answer them privately.
 

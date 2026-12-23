@@ -4,6 +4,7 @@ import { inspect } from 'node:util';
 import {
   DEFAULT_GRAPH_API_VERSION,
   WhatsAppClient,
+  type SendResult,
   type TemplateMessage,
   type WhatsAppClientOptions
 } from '../src/client.js';
@@ -470,6 +471,14 @@ const DOCUMENTED_COMPONENTS: Record<string, NonNullable<TemplateMessage['compone
   ],
   'group invite': [{ type: 'body', parameters: [{ type: 'group_id', group_id: '<GROUP_ID>' }] }]
 };
+
+test('a result can be copied field by field, or written by hand in a test, with what is missing as undefined', async () => {
+  const { client } = setup(() => json(OK_BODY));
+  const { messageId, waId, userId, messageStatus, raw } = await client.sendText(TO, 'hi');
+  // Under exactOptionalPropertyTypes too, as in tsconfig.json: the type checker has to accept this.
+  const copy: SendResult = { messageId, waId, userId, messageStatus, raw };
+  assert.deepEqual([copy.userId, copy.messageStatus], [undefined, undefined]);
+});
 
 test('an optional field that is undefined is the same as one left out', async () => {
   // tsconfig.json has exactOptionalPropertyTypes, so the type checker also has to accept these.

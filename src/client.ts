@@ -136,7 +136,7 @@ export interface SendResult {
    */
   waId: string | undefined;
   /** The user id from `contacts[0].user_id`, only there when you sent to one. */
-  userId?: string;
+  userId?: string | undefined;
   /**
    * `messages[0].message_status`, only there for some templates. `accepted`: being processed.
    * `held_for_quality_assessment`: held back while Meta collects feedback on a new template or on a large
@@ -145,7 +145,7 @@ export interface SendResult {
    * https://developers.facebook.com/documentation/business-messaging/whatsapp/templates/template-pacing
    * https://developers.facebook.com/documentation/business-messaging/whatsapp/templates/portfolio-pacing
    */
-  messageStatus?: 'accepted' | 'held_for_quality_assessment' | 'paused' | (string & {});
+  messageStatus?: 'accepted' | 'held_for_quality_assessment' | 'paused' | (string & {}) | undefined;
   /** The parsed response body. */
   raw: unknown;
 }

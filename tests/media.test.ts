@@ -416,8 +416,9 @@ test('downloadMedia: a file that arrives in parts is put together in order, up t
 });
 
 test('downloadMedia: an answer without a body or a type is an empty file', async () => {
-  const { client } = setup([() => new Response(null)]);
+  const { client } = setup([() => new Response(null), () => file([1])]);
   assert.deepEqual(await client.downloadMedia({ mediaId: MEDIA_ID, url: FILE }), { data: new Uint8Array(), mimeType: undefined });
+  assert.equal((await client.downloadMedia({ mediaId: MEDIA_ID, url: FILE }, { maxBytes: 1 })).data.byteLength, 1);
 });
 
 test('uploadMedia and downloadMedia: timeoutMs replaces the timeout of the client', async () => {

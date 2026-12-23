@@ -113,6 +113,16 @@ test('the requests for a location and for a phone number send only what they doc
   }
 });
 
+test('an input that is missing is reported by every method', async () => {
+  const methods = ['sendTemplate', 'sendButtons', 'sendList', 'sendUrlButton', 'sendLocationRequest', 'sendContactRequest', 'sendMedia', 'sendLocation', 'sendContacts'] as const;
+  for (const method of methods) {
+    for (const input of [undefined, null, 'x', []]) {
+      const issues = await issuesOf(() => client[method](TO, input as never));
+      assert.ok(issues.length > 0 && issues.every((issue) => /required|must|got 0|exactly one/.test(issue)), `${method}: ${issues.join()}`);
+    }
+  }
+});
+
 test('sendContactRequest: the documented request', async () => {
   assert.deepEqual(await sentBy(() => client.sendContactRequest('US.13491208655302741918', { body: 'Can you share your number?' })), {
     messaging_product: 'whatsapp',

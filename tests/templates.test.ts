@@ -85,12 +85,12 @@ test('listTemplates: reads every page, an empty one too, and only as far as the 
   ];
   const last: [unknown] = [{ data: [{ id: '3' }], paging: { cursors: { before: 'x', after: 'C' } } }];
   const { client, urls } = setup([page('1', 'A+/='), page(undefined, 'B'), last]);
-  const templates = client.listTemplates({ messagingAccountId: ACCOUNT, status: 'APPROVED', pageSize: 5 });
+  const templates = client.listTemplates({ messagingAccountId: ACCOUNT, status: 'APPROVED', pageSize: 1 });
   assert.deepEqual((await all(templates)).map(({ id }) => id), ['1', '3']);
   assert.deepEqual(urls.map((url) => url.searchParams.get('after')), [null, 'A+/=', 'B']);
   for (const url of urls) {
     assert.equal(url.searchParams.get('status'), 'approved', 'as in the guide');
-    assert.equal(url.searchParams.get('limit'), '5');
+    assert.equal(url.searchParams.get('limit'), '1');
     assert.equal(url.searchParams.get('fields'), FIELDS);
   }
 

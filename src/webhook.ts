@@ -109,9 +109,10 @@ export interface IncomingMessageBase {
   /** `profile.username` of that entry, for a user who has a username. */
   username: string | undefined;
   /**
-   * `identity_key_hash` of that entry, only when the identity change check is on for your number. It
-   * changes when the user registers WhatsApp again, for example on a new phone.
-   * https://developers.facebook.com/documentation/business-messaging/whatsapp/business-phone-numbers/phone-numbers
+   * `identity_key_hash` of that entry, only when the identity change check is on for your number. Meta makes
+   * a new one when the user's identity changes. To deliver a message only if it has not, store this one and
+   * send it as `identityKeyHash`.
+   * https://developers.facebook.com/documentation/business-messaging/whatsapp/business-phone-numbers/phone-numbers#identity-change-check
    */
   identityKeyHash: string | undefined;
   /** `context.id`: the message this one replies to or answers (interactive replies, quick replies). */
@@ -328,6 +329,8 @@ export interface MessageStatusEvent {
   contactName: string | undefined;
   /** `profile.username` of the same entry. Meta gives it on `delivered` and `read` only. */
   username: string | undefined;
+  /** `recipient_identity_key_hash`, only when the identity change check is on for your number. */
+  identityKeyHash: string | undefined;
   /**
    * `sent`, `delivered`, `read`, `played` (a voice message), `failed`, or another string kept as
    * received. Statuses can arrive out of order: keep the one furthest along, and never replace
@@ -697,6 +700,7 @@ function parseStatus(s: Rec, ctx: ValueContext): MessageStatusEvent | string {
     participantUserId,
     contactName: str(get(profile, 'name')),
     username: str(get(profile, 'username')),
+    identityKeyHash: str(get(s, 'recipient_identity_key_hash')),
     status,
     timestamp,
     errors: Array.isArray(get(s, 'errors')) ? errorDetails(get(s, 'errors')) : undefined,

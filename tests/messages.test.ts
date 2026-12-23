@@ -72,6 +72,17 @@ test('callbackData goes with every kind of message, next to replyTo', async () =
   }
 });
 
+test('identityKeyHash goes with every kind of message', async () => {
+  for (const send of kinds) {
+    const sent = await sentBy(() => send(TO, { identityKeyHash: 'DF2lS5v2W6x=' }));
+    assert.equal(sent.recipient_identity_key_hash, 'DF2lS5v2W6x=', String(sent.type));
+    assert.ok(!('recipient_identity_key_hash' in (await sentBy(() => send(TO, {})))), String(sent.type));
+    // A blank one, as from an empty column, would send the message without the check.
+    assert.deepEqual(await issuesOf(() => send(TO, { identityKeyHash: '' })), ['identityKeyHash must not be empty (leave it out instead)']);
+    assert.deepEqual(await issuesOf(() => send(TO, { identityKeyHash: null as never })), ['identityKeyHash must be a string']);
+  }
+});
+
 test('a user id is sent as `recipient`, without `to`, by every method that sends', async () => {
   const userId = 'US.13491208655302741918';
   for (const send of [...kinds, (to: string) => client.sendReaction(to, 'wamid.IN', '👍')]) {
@@ -118,7 +129,7 @@ test('texts are sent exactly as given, spaces and line breaks too', async () => 
 test('an optional field can be undefined, and the types refuse what Meta does not document', async () => {
   // tsconfig.json has exactOptionalPropertyTypes, so the type checker also has to accept these.
   const no = undefined;
-  const opts = { replyTo: no, callbackData: no };
+  const opts = { replyTo: no, callbackData: no, identityKeyHash: no };
   const contact = {
     ...{ formattedName: 'n', firstName: no, middleName: no, lastName: no, prefix: no, suffix: no },
     ...{ birthday: no, company: no, department: no, title: no },

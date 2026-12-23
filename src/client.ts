@@ -161,6 +161,13 @@ export interface SendOptions extends ReplyOption {
    * https://developers.facebook.com/documentation/business-messaging/whatsapp/webhooks/reference/messages/status
    */
   callbackData?: string | undefined;
+  /**
+   * The `identityKeyHash` that you stored for the user, when the identity change check is on for your number.
+   * If the user has changed identity since, Meta does not deliver the message, and a `failed` status brings
+   * the error code `137000`. Sent as `recipient_identity_key_hash`.
+   * https://developers.facebook.com/documentation/business-messaging/whatsapp/business-phone-numbers/phone-numbers#identity-change-check
+   */
+  identityKeyHash?: string | undefined;
 }
 
 export interface SendTextOptions extends SendOptions {
@@ -243,7 +250,7 @@ export interface TemplateCarousel {
   cards: { /** Position of the card, from 0. */ card_index: number; components: TemplateComponent[] }[];
 }
 
-/** What to send, and nothing about how: `replyTo` and `callbackData` go in the third argument of sendTemplate. */
+/** What to send, and nothing about how: `replyTo` and the other options go in the third argument of sendTemplate. */
 export interface TemplateMessage {
   /** Name of an approved template. */
   name: string;
@@ -398,9 +405,10 @@ function decimalDegrees(value: number): string {
 /** The field of a request that names the user: one of the two, never both. */
 type Recipient = { to: string } | { recipient: string };
 
-function checkSendOptions(issues: string[], { replyTo, callbackData }: SendOptions): void {
+function checkSendOptions(issues: string[], { replyTo, callbackData, identityKeyHash }: SendOptions): void {
   if (replyTo !== undefined && isBlank(replyTo)) issues.push('replyTo must be a non-empty message id');
   checkOptionalText(issues, 'callbackData', callbackData, MESSAGE_LIMITS.callbackData);
+  checkOptionalText(issues, 'identityKeyHash', identityKeyHash);
 }
 
 /** An id that becomes part of a URL path, without the spaces or the line break around it. */
@@ -953,6 +961,7 @@ export class WhatsAppClient {
       messaging_product: 'whatsapp',
       recipient_type: 'individual',
       ...recipient,
+      recipient_identity_key_hash: opts.identityKeyHash,
       messaging_account_id: this.#messagingAccountId,
       context: opts.replyTo === undefined ? undefined : { message_id: opts.replyTo },
       biz_opaque_callback_data: opts.callbackData,

@@ -140,6 +140,24 @@ test('requestJson: a network error becomes WhatsAppApiError with status 0', asyn
   });
 });
 
+test('requestJson: the error names the reason that fetch keeps in its cause', async () => {
+  const reason = (code: unknown): Error => Object.assign(new Error('getaddrinfo ENOTFOUND graph.facebook.com'), { code });
+  const cases: [thrown: Error, message: string][] = [
+    [new TypeError('fetch failed', { cause: reason('ENOTFOUND') }), 'request failed: fetch failed (ENOTFOUND)'],
+    [new Error('connect ECONNREFUSED 127.0.0.1:443', { cause: reason('ECONNREFUSED') }), 'request failed: connect ECONNREFUSED 127.0.0.1:443'],
+    [new TypeError('fetch failed', { cause: new Error('bad port') }), 'request failed: fetch failed (bad port)'],
+    [new TypeError('fetch failed', { cause: new Error('') }), 'request failed: fetch failed'],
+    [new TypeError('fetch failed', { cause: reason(7) }), 'request failed: fetch failed'],
+    [new TypeError('fetch failed', { cause: null }), 'request failed: fetch failed']
+  ];
+  for (const [thrown, message] of cases) {
+    const { options } = mockFetch(() => {
+      throw thrown;
+    });
+    await assert.rejects(requestJson({ method: 'GET', url: URL_X, headers: {} }, options), { status: 0, message });
+  }
+});
+
 test('requestJson: something thrown that is not an Error is still reported', async () => {
   for (const thrown of ['offline', null]) {
     const { options } = mockFetch(() => {

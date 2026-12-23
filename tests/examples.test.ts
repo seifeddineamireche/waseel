@@ -56,20 +56,24 @@ test('the example bot: from the first message to the order', async () => {
   const welcome = await say(text('السلام عليكم'));
   const { action } = welcome.interactive as Interactive;
   assert.deepEqual(action.buttons?.map(({ reply }) => reply.id), ['menu', 'hours', 'support']);
+  assert.equal((welcome.interactive as Interactive).body.text, 'أهلا! كيف نساعدك؟');
   assert.equal(welcome.to, '+213550000002');
 
   const menu = (await say(tap('button_reply', 'menu'))).interactive as Interactive;
   const dish = menu.action.sections?.[0]?.rows[0]?.id ?? '';
   const request = (await say(tap('list_reply', dish))).interactive as Interactive;
   assert.equal(request.type, 'location_request_message');
+  assert.match(request.body.text, /طلبك الآن: كسكسي بالخضر، 600 دج/);
   // Another choice takes the place of the first one, and the bot says what the order is now.
   const changed = (await say(tap('list_reply', 'mhajeb'))).interactive as Interactive;
   assert.match(changed.body.text, /طلبك الآن: محاجب/);
+  // The location of someone who has not ordered is not taken for this order.
+  assert.equal(((await say(location, { from: '213550000003', from_user_id: 'DZ.3' })).interactive as Interactive).type, 'button');
 
   const done = await say(location);
   assert.match((done.text as { body: string }).body, /استلمنا طلبك: محاجب/);
   await until(() => bot.logged.includes('new order:'));
-  assert.match(bot.logged, /new order: \S+ .+ 36\.7538 3\.0588/);
+  assert.match(bot.logged, /new order: \S+ محاجب 36\.7538 3\.0588/);
 
   // A failure that Meta reports later names the order.
   const order = done.biz_opaque_callback_data as string;
@@ -99,7 +103,23 @@ test('the example bot: answers a customer without a visible number, and one refu
   const refused = { from: '213550000001', from_user_id: 'DZ.1' };
   await say(text('مرحبا'), refused);
   await until(() => bot.logged.includes('HTTP 500'));
+  assert.match(bot.logged, /HTTP 500/);
   await say(text('مرحبا'), refused);
+});
+
+test('the example bot: serves one customer in order, and nobody waits for the answer to another', async () => {
+  const [slow, other] = ['213550000005', '213550000006'];
+  const timestamp = String(Math.floor(Date.now() / 1000));
+  const before = bot.sent.length;
+  const messages = [
+    { id: 'wamid.S1', timestamp, from: slow, ...text('القائمة') },
+    { id: 'wamid.S2', timestamp, from: slow, ...text('وقتاش تفتحو') },
+    { id: 'wamid.O1', timestamp, from: other, ...text('وقتاش تفتحو') }
+  ];
+  assert.equal(await bot.deliver({ messages }), 200);
+  await until(() => bot.sent.length >= before + 3);
+  const sent = bot.sent.slice(before).map(({ to, type }) => `${to} ${type}`);
+  assert.deepEqual(sent, [`+${other} text`, `+${slow} interactive`, `+${slow} text`]);
 });
 
 test('the example bot: greets once when many messages come together', async () => {
@@ -145,6 +165,8 @@ test('the example bot: verifies the webhook, and refuses a wrong token or signat
   assert.deepEqual(await bot.request('GET', query(VERIFY_TOKEN)), { status: 200, text: '1158201444' });
   assert.equal((await bot.request('GET', query('wrong'))).status, 401);
   assert.equal((await bot.request('POST', '/webhook', '{}')).status, 401);
+  assert.equal(await bot.deliver({ contacts: Array(5000).fill({ profile: { name: 'زبون' }, wa_id: '213550000009' }) }), 200, 'in many pieces');
+  assert.equal((await bot.request('GET', '*%')).status, 500, 'not a valid address');
   assert.equal((await bot.request('GET', '/other')).status, 404);
 });
 
@@ -173,11 +195,15 @@ test('the example bot: ends by itself when it is asked to stop', { skip: process
     await stopped.start();
     const silent = connect(stopped.port, '127.0.0.1').on('error', () => {}); // a client that never sends a request
     await new Promise((resolve) => silent.once('connect', resolve));
-    await stopped.request('GET', '/other'); // the server has taken both connections
+    const menu = { id: 'wamid.LAST', timestamp: String(Math.floor(Date.now() / 1000)), from: '213550000005', ...text('القائمة') };
+    assert.equal(await stopped.deliver({ messages: [menu] }), 200);
+    assert.equal(stopped.sent.length, 0, 'the webhook is answered before the work is done');
     const exit = new Promise((resolve) => stopped.child.once('exit', resolve));
     stopped.child.kill('SIGTERM');
     const late = new Promise((resolve) => setTimeout(resolve, 5000, 'still running after 5 seconds').unref());
     assert.equal(await Promise.race([exit, late]), 0);
+    await until(() => stopped.sent.length > 0);
+    assert.equal(stopped.sent.length, 1, 'the answer that had started was sent');
     silent.destroy();
   } finally {
     stopped.stop();

@@ -94,7 +94,7 @@ async function assertStillServing(): Promise<void> {
   assert.equal(server.child.exitCode, null);
 }
 
-const text = ({ text, ...message }: { from?: string; from_user_id?: string; id: string; text: string }): object => ({
+const text = ({ text, ...message }: { from?: string; from_user_id?: string; group_id?: string; id: string; text: string }): object => ({
   ...message,
   timestamp: '1750000000',
   type: 'text',
@@ -102,7 +102,7 @@ const text = ({ text, ...message }: { from?: string; from_user_id?: string; id: 
 });
 
 test('README server: a malformed request target does not stop it', async () => {
-  for (const target of ['//', '*', '//webhook?hub.mode=subscribe', 'http://[/webhook']) {
+  for (const target of ['//', '*%', '*:99999', '//webhook?hub.mode=subscribe', 'http://[/webhook']) {
     await raw(`GET ${target} HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n`, 500);
   }
   await assertStillServing();
@@ -140,6 +140,11 @@ test('README server: an unsigned body sent one byte at a time does not use up th
   await assertStillServing();
 });
 
+test('README server: a large webhook, which arrives in many pieces, is read whole', async () => {
+  const names = Array.from({ length: 5000 }, (_, i) => ({ profile: { name: `زبون ${i}` }, wa_id: String(966500000000 + i) }));
+  assert.equal(await server.deliver({ contacts: names }), 200);
+});
+
 test('README server: answers the verification request, and refuses a wrong token or signature', async () => {
   const query = (token: string) => `/webhook?hub.mode=subscribe&hub.challenge=1158201444&hub.verify_token=${token}`;
   assert.deepEqual(await server.request('GET', query(VERIFY_TOKEN)), { status: 200, text: '1158201444' });
@@ -155,7 +160,8 @@ test('README server: one failed reply does not stop the next, and a repeated web
   const messages = [
     text({ from: '966500000001', id: 'wamid.FAILS', text: 'ساعات العمل؟' }),
     text({ from: '966500000002', id: 'wamid.WORKS', text: 'متى تفتحون' }),
-    text({ from: '966500000003', id: 'wamid.OTHER', text: 'شكرا' })
+    text({ from: '966500000003', id: 'wamid.OTHER', text: 'شكرا' }),
+    text({ from: '966500000004', id: 'wamid.GROUP', text: 'ساعات العمل', group_id: 'Y2FwaV9ncm91cDox' })
   ];
   const expected = ['+966500000001', '+966500000002'];
   const recipients = (): unknown[] => server.sent.map(({ to, recipient }) => to ?? recipient);

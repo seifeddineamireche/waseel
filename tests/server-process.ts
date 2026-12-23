@@ -9,13 +9,20 @@ import ts from 'typescript';
 export const SECRET = 'example-app-secret';
 export const VERIFY_TOKEN = 'example-verify-token';
 
-// In place of the Graph API: it reports what was sent, and refuses a recipient that ends in 1.
-const FAKE_FETCH = `process.on('disconnect', () => process.exit()); // a stopped test run leaves no server behind
+// In place of the Graph API: it reports what was sent, refuses a recipient that ends in 1, and takes its time
+// with a list for one that ends in 5. A stopped test run leaves no server and no folder behind.
+const FAKE_FETCH = `import { rmSync as removeFolder } from 'node:fs';
+process.on('disconnect', () => {
+  removeFolder(new URL('.', import.meta.url), { recursive: true, force: true });
+  process.exit();
+});
 process.channel.unref();
 globalThis.fetch = async (_url, init) => {
   const body = JSON.parse(init.body);
+  const to = body.to ?? body.recipient;
+  if (to.endsWith('5') && body.interactive?.type === 'list') await new Promise((resolve) => setTimeout(resolve, 300));
   process.send(body);
-  const refused = (body.to ?? body.recipient).endsWith('1');
+  const refused = to.endsWith('1');
   return Response.json(refused ? {} : { messages: [{ id: 'wamid.OUT' }] }, { status: refused ? 500 : 200 });
 };
 `;
@@ -43,6 +50,7 @@ export class ServerProcess {
     this.child = fork(file, {
       env: {
         ...process.env,
+        FORCE_COLOR: '0', // in a terminal the test runner sets it to 1, and numbers in the console get colours
         WHATSAPP_TOKEN: 'test-token',
         WHATSAPP_PHONE_NUMBER_ID: '106540352242922',
         WHATSAPP_VERIFY_TOKEN: VERIFY_TOKEN,

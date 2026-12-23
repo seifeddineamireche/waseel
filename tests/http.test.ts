@@ -191,13 +191,14 @@ test('requestJson: a body that cannot be written as JSON is not reported as a fa
 test('requestJson: the token is sent as a bearer token and kept out of the answer and the errors', async () => {
   const token = 'EAAJB1x2y3';
   const request = { method: 'GET' as const, url: URL_X, headers: {}, token };
-  const quoted = mockFetch(() => json({ error: { message: `Malformed access token ${token}`, code: 190 } }, 401));
+  const quoted = mockFetch(() => json({ error: { message: `Malformed access token ${token}: ${token} has expired`, code: 190 } }, 401));
   const res = await requestJson(request, quoted.options);
   assert.equal((quoted.calls[0]?.init.headers as Record<string, string>)['Authorization'], `Bearer ${token}`);
-  assert.deepEqual(res.body, { error: { message: 'Malformed access token [access token]', code: 190 } });
+  assert.deepEqual(res.body, { error: { message: 'Malformed access token [access token]: [access token] has expired', code: 190 } });
   assert.ok(!res.text.includes(token));
   // JSON may escape a character of the token. PHP writes "/" as "\/".
-  const slashed = mockFetch(() => new Response('{"error":{"message":"Malformed access token EAAJB\\/1x2y3","code":190}}', { status: 401 }));
+  const quote = 'Malformed access token EAAJB\\/1x2y3: EAAJB\\/1x2y3 has expired';
+  const slashed = mockFetch(() => new Response(`{"error":{"message":"${quote}","code":190}}`, { status: 401 }));
   assert.deepEqual((await requestJson({ ...request, token: 'EAAJB/1x2y3' }, slashed.options)).body, res.body);
   // A proxy or a mock can also answer with a map that has the token as a key.
   const keyed = mockFetch(() => new Response('{"calls":[{"EAAJB\\/1x2y3":{"count":1},"other":2}]}'));

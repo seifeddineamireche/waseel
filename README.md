@@ -351,7 +351,7 @@ For a message that Meta could not deliver in time, [no status may come at all](h
 - No sending to groups, no creating or changing of templates, no Flows, no catalog or commerce messages.
 - Marketing templates, such as offers and coupons, have an end date here. waseel uses the Cloud API, and Meta [stops marketing messages on it](https://developers.facebook.com/documentation/business-messaging/whatsapp/marketing-messages/overview) on October 13, 2027. A Messaging account created on or after April 13, 2027 cannot send them there at all. Both then need Meta's Marketing Messages API, which waseel does not support. Utility and authentication templates, and all other messages, are not affected.
 - The Graph API version is a default that you can override. Meta retires old versions over time.
-- An update of waseel can bring a newer default Graph API version, and new message types and fields. Set `apiVersion` to stay on one version, and keep a `default` branch in a `switch` on `message.type`. A message that is `unsupported` today can have a type of its own later, so if you handle one yourself, look at `message.raw.type` first.
+- An update of waseel can bring a newer default Graph API version, and new message types and fields. Set `apiVersion` to stay on one version, and keep a `default` branch in a `switch` on `message.type`. A message that is `unsupported` today can have a type of its own later. So if you handle one yourself, recognize it by `message.raw`, which stays as Meta sent it, before you look at `message.type`.
 - Not on npm yet.
 
 ## Contributing

@@ -123,8 +123,10 @@ test('uploadMedia: sends every type that Meta supports as it is given', async ()
   const { client, calls } = setup(types.map(() => () => json({ id: MEDIA_ID })));
   for (const mimeType of types) await client.uploadMedia({ data: Buffer.from('x'), mimeType, filename: 'f' });
   for (const [i, mimeType] of types.entries()) {
-    const form = await sentForm(calls[i]!);
-    assert.deepEqual([form.get('type'), (form.get('file') as File).type], [mimeType, mimeType]);
+    // Read as text, because the form parser of Node 20.9 drops the parameters of a type.
+    const sent = Buffer.from(calls[i]!.init.body as Uint8Array).toString();
+    assert.ok(sent.includes(`name="type"\r\n\r\n${mimeType}\r\n`), mimeType);
+    assert.ok(sent.includes(`filename="f"\r\nContent-Type: ${mimeType}\r\n\r\nx\r\n`), mimeType);
   }
 });
 

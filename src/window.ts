@@ -4,10 +4,9 @@ import { MessageInputError } from './errors.js';
  * The customer service window: when a user messages the business, a 24-hour window opens. While it
  * is open the business can send free-form (non-template) messages; after it closes only
  * pre-approved template messages can be sent. A new user message resets the timer to 24 hours.
- * Meta's page "Service messages", section "Customer service windows":
- * https://developers.facebook.com/docs/whatsapp/cloud-api/guides/send-messages
- * (The page could not be fetched as raw HTML here; the section name and the 24-hour rule were read
- * through a summarizing fetch. Check the page if the rule matters to you.)
+ * A call from the user opens or resets the window too. Meta's page "Service messages", section
+ * "Customer service windows":
+ * https://developers.facebook.com/documentation/business-messaging/whatsapp/messages/send-messages
  */
 export const SERVICE_WINDOW_MS = 24 * 60 * 60 * 1000;
 

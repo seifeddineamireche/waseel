@@ -63,5 +63,7 @@ test('invalid dates throw MessageInputError', () => {
   assert.throws(() => isWithinServiceWindow('nope'), MessageInputError);
   // 13 digits is milliseconds, not a webhook timestamp in seconds.
   assert.throws(() => serviceWindowEndsAt(String(T0)), MessageInputError);
+  // The sender's number instead of the time of the message: the window would never close.
+  for (const phone of ['966501234567', '16505551234']) assert.throws(() => isWithinServiceWindow(phone), MessageInputError);
   assert.throws(() => isWithinServiceWindow(T0, Number.NaN), MessageInputError);
 });

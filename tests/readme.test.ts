@@ -72,6 +72,7 @@ let dir: string;
 let server: ChildProcess;
 let port = 0;
 const replies: { to: string }[] = [];
+let logged = '';
 
 before(async () => {
   // The example as printed, except: the built library, a free port, and no real network.
@@ -79,7 +80,9 @@ before(async () => {
     .replace("from 'waseel'", `from ${JSON.stringify(LIBRARY)}`)
     .replace(/\.listen\(3000\);\s*$/, ".listen(0, '127.0.0.1', function () { process.send(this.address().port); });\n");
   assert.ok(code.includes('process.send'), 'the example should end with .listen(3000);');
-  const fakeFetch = `globalThis.fetch = async (_url, init) => {
+  // A test run that is stopped must not leave the server behind.
+  const fakeFetch = `process.on('disconnect', () => process.exit());
+globalThis.fetch = async (_url, init) => {
   const body = JSON.parse(init.body);
   process.send({ to: body.to });
   return Response.json(body.to.endsWith('1') ? {} : { messages: [{ id: 'wamid.OUT' }] }, { status: body.to.endsWith('1') ? 500 : 200 });
@@ -99,8 +102,9 @@ before(async () => {
       WHATSAPP_APP_SECRET: SECRET
     },
     execArgv: ['--max-old-space-size=64'], // so that memory an attacker can take shows up here
-    stdio: ['ignore', 'ignore', 'ignore', 'ipc']
+    stdio: ['ignore', 'ignore', 'pipe', 'ipc']
   });
+  server.stderr?.on('data', (chunk) => (logged += String(chunk)));
   port = await new Promise<number>((resolve, reject) => {
     server.once('exit', (exitCode) => reject(new Error(`the example stopped at start with code ${exitCode}`)));
     server.on('message', (message) => {
@@ -153,7 +157,11 @@ async function assertStillServing(): Promise<void> {
   assert.equal(server.exitCode, null);
 }
 
-function signed(messages: { from: string; id: string; text: string }[]): [string, Record<string, string>] {
+async function until(done: () => boolean): Promise<void> {
+  for (let i = 0; i < 100 && !done(); i++) await new Promise((resolve) => setTimeout(resolve, 20));
+}
+
+function signed(messages: { from: string; id: string; text: string }[], more: object = {}): [string, Record<string, string>] {
   const body = JSON.stringify({
     object: 'whatsapp_business_account',
     entry: [
@@ -165,7 +173,8 @@ function signed(messages: { from: string; id: string; text: string }[]): [string
             value: {
               messaging_product: 'whatsapp',
               metadata: { display_phone_number: '15550783881', phone_number_id: '106540352242922' },
-              messages: messages.map((m) => ({ from: m.from, id: m.id, timestamp: '1750000000', type: 'text', text: { body: m.text } }))
+              messages: messages.map((m) => ({ from: m.from, id: m.id, timestamp: '1750000000', type: 'text', text: { body: m.text } })),
+              ...more
             }
           }
         ]
@@ -218,6 +227,8 @@ test('README server: answers the verification request, and refuses a wrong token
   const query = (token: string) => `/webhook?hub.mode=subscribe&hub.challenge=1158201444&hub.verify_token=${token}`;
   assert.deepEqual(await send('GET', query(VERIFY_TOKEN)), { status: 200, text: '1158201444' });
   assert.equal((await send('GET', query('wrong'))).status, 401);
+  await until(() => logged.includes('verify token does not match'));
+  assert.match(logged, /verify token does not match/);
   const [body] = signed([]);
   assert.equal((await send('POST', '/webhook', body)).status, 401);
   assert.equal((await send('POST', '/webhook', body, { 'X-Hub-Signature-256': `sha256=${'0'.repeat(64)}` })).status, 401);
@@ -229,9 +240,22 @@ test('README server: one failed reply does not stop the next, and a repeated web
     { from: '966500000002', id: 'wamid.WORKS', text: 'متى تفتحون' },
     { from: '966500000003', id: 'wamid.OTHER', text: 'شكرا' }
   ]);
+  const expected = ['+966500000001', '+966500000002'];
   assert.equal((await send('POST', '/webhook', body, headers)).status, 200);
+  await until(() => replies.length >= 2);
+  assert.deepEqual(replies.map((reply) => reply.to), expected);
+
   assert.equal((await send('POST', '/webhook', body, headers)).status, 200);
-  for (let i = 0; i < 100 && replies.length < 2; i++) await new Promise((resolve) => setTimeout(resolve, 20));
+  // A last message shows that the repeated webhook has been worked through.
+  assert.equal((await send('POST', '/webhook', ...signed([{ from: '966500000004', id: 'wamid.LAST', text: 'ساعات العمل' }]))).status, 200);
+  await until(() => replies.length >= 3);
   await assertStillServing();
-  assert.deepEqual(replies.map((reply) => reply.to), ['+966500000001', '+966500000002']);
+  assert.deepEqual(replies.map((reply) => reply.to), [...expected, '+966500000004']);
+});
+
+test('README server: says when a message failed after it was accepted', async () => {
+  const failed = { id: 'wamid.OUT', status: 'failed', timestamp: '1750000000', errors: [{ code: 131047, title: 'Re-engagement message' }] };
+  assert.equal((await send('POST', '/webhook', ...signed([], { statuses: [failed] }))).status, 200);
+  await until(() => logged.includes('131047'));
+  assert.match(logged, /wamid\.OUT[^]*131047/);
 });

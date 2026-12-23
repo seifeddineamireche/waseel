@@ -23,10 +23,10 @@ function toEpochMs(value: TimestampInput, label: string): number {
   } else if (typeof value === 'string') {
     const text = value.trim();
     if (/^\d+$/.test(text)) {
-      // A WhatsApp webhook `timestamp` is a string of epoch SECONDS. More than 12 digits is
-      // almost certainly milliseconds; reading it as seconds would give a date tens of thousands
-      // of years away and report the window as open forever, so it is refused.
-      ms = text.length <= 12 ? Number(text) * 1000 : Number.NaN;
+      // A WhatsApp webhook `timestamp` is a string of epoch SECONDS, which has 10 digits until the
+      // year 2286. More digits are milliseconds, or a phone number passed by mistake. Read as seconds,
+      // they would report the window as open forever.
+      ms = text.length <= 10 ? Number(text) * 1000 : Number.NaN;
     } else if (text !== '') {
       ms = Date.parse(text);
     } else {

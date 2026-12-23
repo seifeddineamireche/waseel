@@ -86,7 +86,7 @@ test('normalizePhone: a very long input is refused at once', () => {
     return true;
   });
   assert.ok(performance.now() - start < 1000);
-  assert.equal(normalizePhone(`\u202A+966 (0) 50 123 4567\u202C${' '.repeat(50)}`), '966501234567');
+  assert.equal(normalizePhone('\u202A+966 (0) 50 123 4567\u202C'.padEnd(255)), '966501234567', 'padded, as a database can return it');
 });
 
 test('normalizePhone: bad defaultCountryCode throws ConfigurationError', () => {

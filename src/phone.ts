@@ -167,7 +167,6 @@ export function normalizePhone(input: string, options: NormalizePhoneOptions = {
   if (typeof input !== 'string') {
     throw new MessageInputError(['phone number must be a string']);
   }
-  if (input.length > MAX_INPUT_LENGTH) throw new MessageInputError(['phone number is too long']);
   const defaultCode = options.defaultCountryCode;
   const nationalLengths = checkOptions(options);
 
@@ -176,6 +175,8 @@ export function normalizePhone(input: string, options: NormalizePhoneOptions = {
     .trim()
     .replace(/^\(\s*\+/, '+('); // (+966) 50 123 4567
   if (text === '') throw new MessageInputError(['phone number is empty']);
+  // Checked here because a database column of a fixed width pads the number with spaces.
+  if (text.length > MAX_INPUT_LENGTH) throw new MessageInputError(['phone number is too long']);
   if (!ALLOWED_RX.test(text)) {
     throw new MessageInputError(['phone number contains characters other than digits, spaces and - ( ) . +']);
   }

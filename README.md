@@ -254,9 +254,22 @@ Your webhook URL must be public and use HTTPS with a valid certificate, not a se
 
 ## The 24-hour window and templates
 
-Meta only allows free-form (non-template) messages within 24 hours of the customer's last message or call to you. Outside that window you must send an approved message template with `sendTemplate()`. Templates are created and approved in Meta's WhatsApp Manager, not by waseel. See Meta's [messages documentation](https://developers.facebook.com/documentation/business-messaging/whatsapp/messages/send-messages#customer-service-windows).
+Meta only allows free-form (non-template) messages within 24 hours of the customer's last message or call to you. Outside that window you must send an approved message template with `sendTemplate()`. Templates are created and approved in Meta's WhatsApp Manager, not by waseel, but waseel can [read them](#reading-your-templates). See Meta's [messages documentation](https://developers.facebook.com/documentation/business-messaging/whatsapp/messages/send-messages#customer-service-windows).
 
 `isWithinServiceWindow(lastUserMessageAt, now?)` and `serviceWindowEndsAt(lastUserMessageAt)` do the date arithmetic. They take a `Date` such as `message.timestamp`, epoch milliseconds, an ISO string that ends in `Z` or an offset (without one it is read in your server's time zone), or a webhook timestamp string (epoch seconds). waseel does not enforce the window when sending. Meta reports a message outside it with code `131047`, either at once as a `WhatsAppApiError` or later as a `failed` status in your webhook.
+
+### Reading your templates
+
+```ts
+for await (const { name, language, status } of client.listTemplates({ messagingAccountId: '102290129340398' })) {
+  console.log(name, language, status); // only an APPROVED one can be sent
+}
+```
+
+- `listTemplates` goes through every page. `status` limits it to templates with one status, such as `APPROVED`, and each template also has its `category`, `quality`, `rejectedReason`, `parameterFormat` and `components`. `getTemplate(id)` reads one.
+- `messagingAccountId` is the id of your Messaging account, which Meta also calls the WhatsApp Business account. The API Setup panel shows it. The default is the one in the client options.
+- The token needs the `whatsapp_business_management` permission.
+- Meta allows 200 of these requests an hour by default, so do not ask before every message.
 
 ## Phone numbers and Arabic keywords
 
@@ -294,7 +307,7 @@ A send that succeeds means that Meta accepted the message, not that it was deliv
 ## Limits
 
 - Not yet tested against a live WhatsApp Business account. The requests and webhook checks follow Meta's public documentation, and the tests use mock responses and payloads shaped like the documented examples. Expect differences until someone runs it against a real account, and please report them.
-- No sending to groups, no template management, no Flows, no catalog or commerce messages.
+- No sending to groups, no creating or changing of templates, no Flows, no catalog or commerce messages.
 - The Graph API version is a default that you can override. Meta retires old versions over time.
 - Not on npm yet.
 

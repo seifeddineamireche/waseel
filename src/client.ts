@@ -23,6 +23,8 @@ import type {
   UploadedMedia
 } from './media.js';
 import { normalizePhone } from './phone.js';
+import { TEMPLATE_FIELDS, templateInfo } from './templates.js';
+import type { ListTemplatesOptions, TemplateInfo } from './templates.js';
 
 /**
  * Graph API version used when `apiVersion` is not given. Taken from Meta's changelog, which lists
@@ -383,6 +385,11 @@ type Recipient = { to: string } | { recipient: string };
 function checkSendOptions(issues: string[], { replyTo, callbackData }: SendOptions): void {
   if (replyTo !== undefined && isBlank(replyTo)) issues.push('replyTo must be a non-empty message id');
   checkOptionalText(issues, 'callbackData', callbackData);
+}
+
+/** An id becomes part of a URL path. */
+function checkDigits(issues: string[], label: string, value: unknown): void {
+  if (typeof value !== 'string' || !/^\d+$/.test(value)) issues.push(`${label} must be a string of digits`);
 }
 
 /** The errors do not repeat the URL, because it may hold a password. */
@@ -824,6 +831,57 @@ export class WhatsAppClient {
   async deleteMedia(mediaId: string): Promise<void> {
     const res = await this.#call('DELETE', this.#mediaPath(mediaId));
     if (asRecord(res.body)?.success !== true) throw incomplete(res, 'delete media: the response did not contain success: true');
+  }
+
+  /**
+   * Reads the templates of a Messaging account, page after page, with their status:
+   *
+   *     for await (const template of client.listTemplates({ status: 'APPROVED' })) console.log(template.name);
+   *
+   * Meta allows 200 of these requests per hour by default, so do not ask before every message. The token
+   * needs the `whatsapp_business_management` permission.
+   * https://developers.facebook.com/documentation/business-messaging/whatsapp/templates/template-management#get-templates
+   */
+  async *listTemplates(opts: ListTemplatesOptions = {}): AsyncGenerator<TemplateInfo, void, undefined> {
+    const { messagingAccountId = this.#messagingAccountId, status, pageSize } = fieldsOf(opts);
+    const issues: string[] = [];
+    if (messagingAccountId === undefined) issues.push('messagingAccountId is required, here or in the client options');
+    else checkDigits(issues, 'messagingAccountId', messagingAccountId);
+    checkOptionalText(issues, 'status', status);
+    if (pageSize !== undefined && (!Number.isSafeInteger(pageSize) || pageSize < 1)) issues.push('pageSize must be a whole number from 1');
+    fail(issues);
+    const query = new URLSearchParams({ fields: TEMPLATE_FIELDS });
+    if (status !== undefined) query.set('status', status.toLowerCase());
+    if (pageSize !== undefined) query.set('limit', String(pageSize));
+    for (;;) {
+      const res = await this.#call('GET', `${messagingAccountId}/message_templates?${query}`);
+      const { data, paging } = asRecord(res.body) ?? {};
+      if (!Array.isArray(data)) throw incomplete(res, 'the API answered without a list of templates');
+      for (const item of data) {
+        const template = templateInfo(item);
+        if (template !== undefined) yield template;
+      }
+      // The last page has no `next`: https://developers.facebook.com/docs/graph-api/results
+      const { cursors, next } = asRecord(paging) ?? {};
+      const after = asRecord(cursors)?.after;
+      if (typeof next !== 'string' || typeof after !== 'string') return;
+      query.set('after', after);
+    }
+  }
+
+  /**
+   * Reads one template by its id, for example to see whether Meta has approved it. The limit and the
+   * permission are those of listTemplates.
+   * https://developers.facebook.com/documentation/business-messaging/whatsapp/templates/overview#template-status
+   */
+  async getTemplate(templateId: string): Promise<TemplateInfo> {
+    const issues: string[] = [];
+    checkDigits(issues, 'templateId', templateId);
+    fail(issues);
+    const res = await this.#call('GET', `${templateId}?${new URLSearchParams({ fields: TEMPLATE_FIELDS })}`);
+    const template = templateInfo(res.body);
+    if (template === undefined) throw incomplete(res, 'the API answered without the id of the template');
+    return template;
   }
 
   /** With `phone_number_id`, Meta refuses media that belongs to another phone number. */

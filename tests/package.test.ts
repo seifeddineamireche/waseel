@@ -8,6 +8,7 @@ import type {
   DownloadedMedia,
   FetchOptions,
   HeadersSource,
+  ListTemplatesOptions,
   MediaInfo,
   MediaSource,
   MediaTransferOptions,
@@ -15,6 +16,8 @@ import type {
   OutgoingContactAddress,
   OutgoingContactPhone,
   RawBody,
+  TemplateInfo,
+  TemplateStatus,
   UploadMediaInput,
   UploadedMedia,
   ValueReader

@@ -13,6 +13,7 @@ export type {
   UploadMediaInput,
   UploadedMedia
 } from './media.js';
+export type { ListTemplatesOptions, TemplateInfo, TemplateStatus } from './templates.js';
 export * from './webhook.js';
 export * from './arabic.js';
 export * from './window.js';

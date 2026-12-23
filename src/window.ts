@@ -15,29 +15,21 @@ export const SERVICE_WINDOW_MS = 24 * 60 * 60 * 1000;
 export type TimestampInput = Date | number | string;
 
 function toEpochMs(value: TimestampInput, label: string): number {
-  let ms: number;
+  let ms = Number.NaN;
   if (value instanceof Date) {
     ms = value.getTime();
   } else if (typeof value === 'number') {
     ms = value;
   } else if (typeof value === 'string') {
     const text = value.trim();
-    if (/^\d+$/.test(text)) {
-      // A WhatsApp webhook `timestamp` is a string of epoch SECONDS, which has 10 digits until the
-      // year 2286. More digits are milliseconds, or a phone number passed by mistake. Read as seconds,
-      // they would report the window as open forever.
-      ms = text.length <= 10 ? Number(text) * 1000 : Number.NaN;
-    } else if (text !== '') {
-      ms = Date.parse(text);
-    } else {
-      ms = Number.NaN;
-    }
-  } else {
-    ms = Number.NaN;
+    if (!/^\d+$/.test(text)) ms = Date.parse(text);
+    // A WhatsApp webhook `timestamp` is a string of epoch SECONDS, which has 10 digits until the
+    // year 2286. More digits are milliseconds, or a phone number passed by mistake. Read as seconds,
+    // they would report the window as open forever.
+    else if (text.length <= 10) ms = Number(text) * 1000;
   }
-  if (!Number.isFinite(ms) || Number.isNaN(new Date(ms).getTime())) {
-    throw new MessageInputError([`${label} is not a valid date`]);
-  }
+  // A number beyond the dates JavaScript can hold is not a time either.
+  if (Number.isNaN(new Date(ms).getTime())) throw new MessageInputError([`${label} is not a valid date`]);
   return ms;
 }
 

@@ -394,9 +394,7 @@ export class WhatsAppClient {
     checkRequiredText(issues, 'text', text, MESSAGE_LIMITS.textBody);
     checkReplyTo(issues, opts.replyTo);
     fail(issues);
-    const textObject: Record<string, unknown> = { body: text };
-    if (opts.previewUrl !== undefined) textObject.preview_url = opts.previewUrl;
-    return this.#send(recipient, 'text', { text: textObject }, opts.replyTo);
+    return this.#send(recipient, 'text', { text: { body: text, preview_url: opts.previewUrl } }, opts.replyTo);
   }
 
   /**
@@ -427,12 +425,8 @@ export class WhatsAppClient {
     }
     checkReplyTo(issues, opts.replyTo);
     fail(issues);
-    const language: Record<string, unknown> = { code };
-    if (typeof template.language !== 'string' && template.language.policy !== undefined) {
-      language.policy = template.language.policy;
-    }
-    const body: Record<string, unknown> = { name: template.name, language };
-    if (template.components !== undefined) body.components = template.components;
+    const policy = typeof template.language === 'string' ? undefined : template.language.policy;
+    const body = { name: template.name, language: { code, policy }, components: template.components };
     return this.#send(recipient, 'template', { template: body }, opts.replyTo);
   }
 
@@ -518,7 +512,6 @@ export class WhatsAppClient {
       body: { text: input.body },
       action: {
         button: input.buttonText,
-        // JSON leaves out a title or description that is undefined.
         sections: sections.map(({ title, rows }) => ({
           title,
           rows: rows.map((row) => ({ id: row?.id, title: row?.title, description: row?.description }))
@@ -555,23 +548,18 @@ export class WhatsAppClient {
     if (hasLink && isBlank(input.link)) issues.push('link must be a non-empty string');
     const captionAllowed = input.type === 'image' || input.type === 'video' || input.type === 'document';
     if (input.caption !== undefined) {
-      if (!captionAllowed) issues.push(`a ${input.type} message does not take a caption`);
+      if (!captionAllowed) issues.push(`${input.type} messages do not take a caption`);
       else checkOptionalText(issues, 'caption', input.caption, MESSAGE_LIMITS.caption);
     }
     if (input.filename !== undefined) {
-      if (input.type !== 'document') issues.push(`a ${input.type} message does not take a filename`);
+      if (input.type !== 'document') issues.push(`${input.type} messages do not take a filename`);
       else if (isBlank(input.filename)) issues.push('filename must be a non-empty string');
     }
-    if (input.voice !== undefined && input.type !== 'audio') issues.push(`a ${input.type} message does not take voice`);
+    if (input.voice !== undefined && input.type !== 'audio') issues.push(`${input.type} messages do not take voice`);
     checkReplyTo(issues, input.replyTo);
     fail(issues);
-    const media: Record<string, unknown> = {};
-    if (input.voice !== undefined) media.voice = input.voice;
-    if (hasId) media.id = input.id;
-    if (hasLink) media.link = input.link;
-    if (input.caption !== undefined) media.caption = input.caption;
-    if (input.filename !== undefined) media.filename = input.filename;
-    return this.#send(recipient, input.type, { [input.type]: media }, input.replyTo);
+    const { voice, id, link, caption, filename } = input;
+    return this.#send(recipient, input.type, { [input.type]: { voice, id, link, caption, filename } }, input.replyTo);
   }
 
   /**
@@ -583,22 +571,18 @@ export class WhatsAppClient {
     const issues: string[] = [];
     const recipient = this.#recipient(to, issues);
     input = fieldsOf(input);
-    if (typeof input.latitude !== 'number' || !Number.isFinite(input.latitude) || Math.abs(input.latitude) > 90) {
+    if (!Number.isFinite(input.latitude) || Math.abs(input.latitude) > 90) {
       issues.push('latitude must be a number between -90 and 90');
     }
-    if (typeof input.longitude !== 'number' || !Number.isFinite(input.longitude) || Math.abs(input.longitude) > 180) {
+    if (!Number.isFinite(input.longitude) || Math.abs(input.longitude) > 180) {
       issues.push('longitude must be a number between -180 and 180');
     }
     if (input.name !== undefined && typeof input.name !== 'string') issues.push('name must be a string');
     if (input.address !== undefined && typeof input.address !== 'string') issues.push('address must be a string');
     checkReplyTo(issues, input.replyTo);
     fail(issues);
-    const location: Record<string, unknown> = {
-      latitude: decimalDegrees(input.latitude),
-      longitude: decimalDegrees(input.longitude)
-    };
-    if (input.name !== undefined) location.name = input.name;
-    if (input.address !== undefined) location.address = input.address;
+    const { name, address } = input;
+    const location = { latitude: decimalDegrees(input.latitude), longitude: decimalDegrees(input.longitude), name, address };
     return this.#send(recipient, 'location', { location }, input.replyTo);
   }
 
@@ -615,7 +599,7 @@ export class WhatsAppClient {
     if (isBlank(messageId)) issues.push('messageId is required');
     if (isBlank(emoji)) issues.push('emoji is required');
     fail(issues);
-    return this.#send(recipient, 'reaction', { reaction: { message_id: messageId, emoji } });
+    return this.#send(recipient, 'reaction', { reaction: { message_id: messageId, emoji } }, undefined);
   }
 
   /**
@@ -645,24 +629,23 @@ export class WhatsAppClient {
     try {
       return `+${normalizePhone(to)}`;
     } catch (err) {
-      if (err instanceof MessageInputError) issues.push(...err.issues);
-      else issues.push('to is not a valid phone number');
+      if (!(err instanceof MessageInputError)) throw err;
+      issues.push(...err.issues);
       return '';
     }
   }
 
-  async #send(
-    to: string,
-    type: string,
-    payload: Record<string, unknown>,
-    replyTo?: string
-  ): Promise<SendResult> {
-    const body: Record<string, unknown> = { messaging_product: 'whatsapp', recipient_type: 'individual', to };
-    if (this.#messagingAccountId !== undefined) body.messaging_account_id = this.#messagingAccountId;
-    if (replyTo !== undefined) body.context = { message_id: replyTo };
-    body.type = type;
-    Object.assign(body, payload);
-    const res = await this.#post(body);
+  /** JSON leaves out every field that is undefined, here and in the payload. */
+  async #send(to: string, type: string, payload: Record<string, unknown>, replyTo: string | undefined): Promise<SendResult> {
+    const res = await this.#post({
+      messaging_product: 'whatsapp',
+      recipient_type: 'individual',
+      to,
+      messaging_account_id: this.#messagingAccountId,
+      context: replyTo === undefined ? undefined : { message_id: replyTo },
+      type,
+      ...payload
+    });
     return parseSendResponse(res);
   }
 

@@ -112,7 +112,7 @@ interface PreparedKeyword {
 
 function prepareKeyword(raw: string): PreparedKeyword {
   const normalized = normalizeArabic(raw);
-  const startsWithHamza = /^\P{L}*[\u0622\u0623\u0625]/u.test(String(raw ?? '').normalize('NFKC'));
+  const startsWithHamza = /^\P{L}*[\u0622\u0623\u0625]/u.test(String(raw).normalize('NFKC'));
   return { raw, normalized, hasArticle: normalized.startsWith('\u0627\u0644') && !startsWithHamza };
 }
 
@@ -131,7 +131,7 @@ function isWordWithAttachedLetters(word: string, keyword: string, hasArticle: bo
 // follow Unicode letters. No regex \b is used: it is ASCII-only and wrong for Arabic.
 function matchesNormalized(text: string, prepared: PreparedKeyword, mode: KeywordMatchMode, attachedLetters: boolean): boolean {
   const keyword = prepared.normalized;
-  if (text === '' || keyword === '') return false;
+  if (keyword === '') return false;
   if (attachedLetters) {
     const words = text.split(' ');
     const [first = '', ...rest] = keyword.split(' ');
@@ -160,7 +160,6 @@ function matchesNormalized(text: string, prepared: PreparedKeyword, mode: Keywor
  */
 export function matchKeywords(text: string, rules: KeywordRule[]): KeywordMatch | undefined {
   const normalized = normalizeArabic(text);
-  if (normalized === '') return undefined;
   for (const rule of rules) {
     const mode = rule.match ?? 'word';
     const attachedLetters = rule.attachedLetters === true;
@@ -216,7 +215,6 @@ export function createKeywordRouter(rules: KeywordRule[]): (text: string) => Key
   }
   return (text: string): KeywordMatch | undefined => {
     const normalized = normalizeArabic(text);
-    if (normalized === '') return undefined;
     for (const { rule, mode, attachedLetters, keywords } of compiled) {
       for (const keyword of keywords) {
         if (matchesNormalized(normalized, keyword, mode, attachedLetters)) return { rule, keyword: keyword.raw };

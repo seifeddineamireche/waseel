@@ -93,12 +93,10 @@ export async function requestJson(request: JsonRequest, options: ResolvedFetchOp
     throw transportError(err, signal.aborted ? timeoutMs : undefined, request.token);
   }
   let body: unknown;
-  if (text.trim() !== '') {
-    try {
-      body = JSON.parse(text);
-    } catch {
-      body = undefined;
-    }
+  try {
+    body = JSON.parse(text);
+  } catch {
+    // Empty, or not JSON.
   }
   if (response.status >= 300 && response.status < 400) {
     throw new WhatsAppApiError(response.status, `unexpected redirect (HTTP ${response.status})`, { body: body ?? text });

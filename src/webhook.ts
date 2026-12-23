@@ -373,12 +373,9 @@ function sub(o: Rec, key: string): Rec | undefined {
 }
 /** Unix seconds as a digit string (the documented form) or a number. */
 function epoch(v: unknown): Date | undefined {
-  let seconds: number | undefined;
-  if (typeof v === 'string' && /^\d{1,12}$/.test(v)) seconds = Number(v);
-  else if (typeof v === 'number' && Number.isInteger(v) && v >= 0 && v < 1e12) seconds = v;
-  if (seconds === undefined) return undefined;
-  const d = new Date(seconds * 1000);
-  return Number.isNaN(d.getTime()) ? undefined : d;
+  const digits = typeof v === 'number' ? String(v) : v;
+  // 12 digits are always a date that JavaScript can hold.
+  return typeof digits === 'string' && /^\d{1,12}$/.test(digits) ? new Date(Number(digits) * 1000) : undefined;
 }
 
 function errorDetail(e: Rec): WebhookErrorDetail {

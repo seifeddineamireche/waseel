@@ -1,4 +1,5 @@
 import { types } from 'node:util';
+import { checkRequiredText } from './checks.js';
 import { ConfigurationError, MessageInputError } from './errors.js';
 
 /*
@@ -91,7 +92,7 @@ export function uploadForm(input: UploadMediaInput): FormData {
     const max = MAX_UPLOAD_MB.get(mimeType.toLowerCase().split('/')[0] as string) ?? MAX_DOCUMENT_MB;
     if (size !== undefined && size > max * MB) issues.push(`data is ${size} bytes, the maximum for ${mimeType} is ${max} MB`);
   }
-  if (typeof filename !== 'string' || filename.trim() === '') issues.push('filename is required');
+  checkRequiredText(issues, 'filename', filename);
   if (issues.length > 0) throw new MessageInputError(issues);
   const form = new FormData();
   form.append('messaging_product', 'whatsapp');

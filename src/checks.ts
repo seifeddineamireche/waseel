@@ -1,0 +1,51 @@
+// Checks that the messages share. Each adds what it finds to `issues`, so that all the problems of a message are reported together.
+
+export function isBlank(value: unknown): boolean {
+  return typeof value !== 'string' || value.trim() === '';
+}
+
+export function asRecord(value: unknown): Record<string, unknown> | undefined {
+  return typeof value === 'object' && value !== null && !Array.isArray(value)
+    ? (value as Record<string, unknown>)
+    : undefined;
+}
+
+/** The input itself, or an empty one when a JavaScript caller gave none, so that every check still runs. */
+export function fieldsOf<T extends object>(input: T): T {
+  return asRecord(input) === undefined ? ({} as T) : input;
+}
+
+/** The entries of a list. A hole in it becomes undefined, so that it is checked like the others. */
+export function entriesOf<T>(list: readonly T[] | undefined): (T | undefined)[] {
+  return Array.isArray(list) ? Array.from<T>(list) : [];
+}
+
+/** `seen` holds each value with the entry that had it first. Blank values are reported elsewhere. */
+export function checkNotRepeated(issues: string[], seen: Map<string, string>, entry: string, field: string, value: unknown): void {
+  if (isBlank(value)) return;
+  const first = seen.get(value as string);
+  if (first === undefined) seen.set(value as string, entry);
+  else issues.push(`${entry} ${field} is used twice (${first} has it too)`);
+}
+
+/**
+ * The docs do not say how "characters" are counted. UTF-16 code units are never fewer than code
+ * points, so counting them cannot let a message through that is over the limit by either measure
+ * (an emoji outside the BMP counts as 2).
+ */
+function checkLength(issues: string[], label: string, value: string, max: number): void {
+  if (value.length > max) issues.push(`${label} is ${value.length} characters, the maximum is ${max}`);
+}
+
+/** Leave out `max` where Meta documents no limit. */
+export function checkRequiredText(issues: string[], label: string, value: unknown, max = Infinity): void {
+  if (isBlank(value)) issues.push(`${label} is required`);
+  else checkLength(issues, label, value as string, max);
+}
+
+export function checkOptionalText(issues: string[], label: string, value: unknown, max = Infinity): void {
+  if (value === undefined) return;
+  if (typeof value !== 'string') issues.push(`${label} must be a string`);
+  else if (value.trim() === '') issues.push(`${label} must not be empty (leave it out instead)`);
+  else checkLength(issues, label, value, max);
+}

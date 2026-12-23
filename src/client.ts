@@ -1,3 +1,14 @@
+import {
+  asRecord,
+  checkNotRepeated,
+  checkOptionalText,
+  checkRequiredText,
+  entriesOf,
+  fieldsOf,
+  isBlank
+} from './checks.js';
+import { contactCard } from './contacts.js';
+import type { OutgoingContact } from './contacts.js';
 import { ConfigurationError, MessageInputError, WhatsAppApiError } from './errors.js';
 import { graphError, joinUrl, requestBytes, requestJson, resolveFetchOptions } from './http.js';
 import type { FetchOptions, JsonRequest, JsonResponse, ResolvedFetchOptions } from './http.js';
@@ -36,7 +47,7 @@ export const MESSAGE_LIMITS = {
   buttonsMax: 3,
   buttonId: 256,
   buttonTitle: 20,
-  /** Footer text, for reply buttons and for lists (both pages say 60). */
+  /** Footer text, for reply buttons, URL buttons and lists (their pages all say 60). */
   footer: 60,
   /** List message limits.
    *  https://developers.facebook.com/documentation/business-messaging/whatsapp/messages/interactive-list-messages */
@@ -49,6 +60,15 @@ export const MESSAGE_LIMITS = {
   listRowTitle: 24,
   listRowDescription: 72,
   listRowId: 200,
+  /** Message with a URL button.
+   *  https://developers.facebook.com/documentation/business-messaging/whatsapp/messages/interactive-cta-url-messages */
+  urlButtonBody: 1024,
+  urlButtonText: 20,
+  urlButtonHeaderText: 60,
+  /** Location request. https://developers.facebook.com/documentation/business-messaging/whatsapp/messages/location-request-messages */
+  locationRequestBody: 1024,
+  /** Contact cards in one message. https://developers.facebook.com/documentation/business-messaging/whatsapp/messages/contacts-messages */
+  contactsMax: 257,
   /** Caption of image, video and document messages.
    *  https://developers.facebook.com/documentation/business-messaging/whatsapp/messages/image-messages
    *  https://developers.facebook.com/documentation/business-messaging/whatsapp/messages/video-messages
@@ -111,15 +131,14 @@ export interface SendResult {
   raw: unknown;
 }
 
-export interface SendTextOptions {
-  /** Ask WhatsApp to render a preview of the first URL (it must start with http:// or https://). */
-  previewUrl?: boolean | undefined;
+export interface ReplyOption {
   /** Id (`wamid...`) of a received message to reply to (sent as `context.message_id`). */
   replyTo?: string | undefined;
 }
 
-export interface ReplyOption {
-  replyTo?: string | undefined;
+export interface SendTextOptions extends ReplyOption {
+  /** Ask WhatsApp to render a preview of the first URL (it must start with http:// or https://). */
+  previewUrl?: boolean | undefined;
 }
 
 /** Media by uploaded id (recommended by Meta) or by public link. Exactly one of them. */
@@ -202,6 +221,11 @@ export interface TemplateMessage {
   components?: (TemplateComponent | TemplateCarousel)[] | undefined;
 }
 
+export type HeaderMediaType = 'image' | 'video' | 'document';
+
+/** Media above the text of a message, by uploaded id (recommended by Meta) or by public link. Exactly one of them. */
+export type MediaHeader = { type: HeaderMediaType } & TemplateMediaRef;
+
 export interface ReplyButton {
   id: string;
   title: string;
@@ -210,9 +234,29 @@ export interface ReplyButton {
 export interface SendButtonsInput extends ReplyOption {
   body: string;
   buttons: ReplyButton[];
-  /** Text header. */
-  header?: string | undefined;
+  /** Text, or an image, a video or a document. */
+  header?: string | MediaHeader | undefined;
   footer?: string | undefined;
+}
+
+export interface SendUrlButtonInput extends ReplyOption {
+  body: string;
+  /** Label of the button. */
+  buttonText: string;
+  /** Address that the button opens in the browser. It must start with http:// or https://. */
+  url: string;
+  /** Text, or an image, a video or a document by public link: Meta's page shows no media id here. */
+  header?: string | { type: HeaderMediaType; link: string } | undefined;
+  footer?: string | undefined;
+}
+
+export interface SendLocationRequestInput extends ReplyOption {
+  body: string;
+}
+
+export interface SendContactsInput extends ReplyOption {
+  /** Up to 257 cards. Meta recommends fewer. */
+  contacts: OutgoingContact[];
 }
 
 export interface ListRow {
@@ -276,41 +320,28 @@ const MAX_RETRIES = 5;
 /** From the page named at MESSAGE_LIMITS.templateName. */
 const TEMPLATE_NAME_PATTERN = /^[a-z0-9_]+$/;
 
+/** `label` comes before the names of the fields, for media that is a part of the message. */
+function checkMediaRef(issues: string[], label: string, { id, link }: { id?: unknown; link?: unknown }): void {
+  if ((id === undefined) === (link === undefined)) issues.push(`${label}give exactly one of id and link`);
+  if (id !== undefined && isBlank(id)) issues.push(`${label}id must be a non-empty string`);
+  if (link !== undefined && isBlank(link)) issues.push(`${label}link must be a non-empty string`);
+}
+
 /**
- * The docs do not say how "characters" are counted. UTF-16 code units are never fewer than code
- * points, so counting them cannot let a message through that is over the limit by either measure
- * (an emoji outside the BMP counts as 2).
+ * Checks media in a header, and gives the header in the form of Meta's request. A text header is checked by
+ * the caller, because its limit differs.
  */
-function len(value: string): number {
-  return value.length;
-}
-
-function isBlank(value: unknown): boolean {
-  return typeof value !== 'string' || value.trim() === '';
-}
-
-function asRecord(value: unknown): Record<string, unknown> | undefined {
-  return typeof value === 'object' && value !== null && !Array.isArray(value)
-    ? (value as Record<string, unknown>)
-    : undefined;
-}
-
-/** The input itself, or an empty one when a JavaScript caller gave none, so that every check still runs. */
-function fieldsOf<T extends object>(input: T): T {
-  return asRecord(input) === undefined ? ({} as T) : input;
-}
-
-/** The entries of a list. A hole in it becomes undefined, so that it is checked like the others. */
-function entriesOf<T>(list: readonly T[] | undefined): (T | undefined)[] {
-  return Array.isArray(list) ? Array.from<T>(list) : [];
-}
-
-/** `seen` holds each value with the entry that had it first. Blank values are reported elsewhere. */
-function checkNotRepeated(issues: string[], seen: Map<string, string>, entry: string, field: string, value: unknown): void {
-  if (isBlank(value)) return;
-  const first = seen.get(value as string);
-  if (first === undefined) seen.set(value as string, entry);
-  else issues.push(`${entry} ${field} is used twice (${first} has it too)`);
+function headerObject(issues: string[], header: string | MediaHeader | undefined, linkOnly = false): Record<string, unknown> | undefined {
+  if (header === undefined) return undefined;
+  if (typeof header === 'string') return { type: 'text', text: header };
+  const { type, id, link } = asRecord(header) ?? {};
+  if (type !== 'image' && type !== 'video' && type !== 'document') {
+    issues.push('header must be a text, or media with the type image, video or document');
+    return undefined;
+  }
+  if (!linkOnly) checkMediaRef(issues, 'header: ', { id, link });
+  else if (id !== undefined || isBlank(link)) issues.push('header: give a link, and no id');
+  return { type, [type]: { id, link } };
 }
 
 /** Decimal degrees without an exponent: String(5e-7) is "5e-7". */
@@ -319,27 +350,6 @@ function decimalDegrees(value: number): string {
   if (!text.includes('e')) return text;
   const decimals = value.toFixed(15).replace(/\.?0+$/, '');
   return decimals === '-0' ? '0' : decimals;
-}
-
-function checkRequiredText(issues: string[], label: string, value: unknown, max: number): void {
-  if (typeof value !== 'string' || value.trim() === '') {
-    issues.push(`${label} is required`);
-    return;
-  }
-  if (len(value) > max) issues.push(`${label} is ${len(value)} characters, the maximum is ${max}`);
-}
-
-function checkOptionalText(issues: string[], label: string, value: unknown, max: number): void {
-  if (value === undefined) return;
-  if (typeof value !== 'string') {
-    issues.push(`${label} must be a string`);
-    return;
-  }
-  if (value.trim() === '') {
-    issues.push(`${label} must not be empty (leave it out instead)`);
-    return;
-  }
-  if (len(value) > max) issues.push(`${label} is ${len(value)} characters, the maximum is ${max}`);
 }
 
 function checkReplyTo(issues: string[], replyTo: unknown): void {
@@ -476,7 +486,8 @@ export class WhatsAppClient {
     input = fieldsOf(input);
     checkRequiredText(issues, 'body', input.body, MESSAGE_LIMITS.buttonsBody);
     checkOptionalText(issues, 'footer', input.footer, MESSAGE_LIMITS.footer);
-    if (input.header !== undefined && isBlank(input.header)) issues.push('header must be a non-empty string');
+    if (typeof input.header === 'string' && isBlank(input.header)) issues.push('header must be a non-empty string');
+    const header = headerObject(issues, input.header);
     checkReplyTo(issues, input.replyTo);
     const buttons = entriesOf(input.buttons);
     if (buttons.length < 1 || buttons.length > MESSAGE_LIMITS.buttonsMax) {
@@ -492,14 +503,45 @@ export class WhatsAppClient {
       checkNotRepeated(issues, titles, label, 'title', button?.title);
     });
     fail(issues);
-    const interactive: Record<string, unknown> = {
-      type: 'button',
-      body: { text: input.body },
-      action: { buttons: buttons.map((b) => ({ type: 'reply', reply: { id: b?.id, title: b?.title } })) }
-    };
-    if (input.header !== undefined) interactive.header = { type: 'text', text: input.header };
-    if (input.footer !== undefined) interactive.footer = { text: input.footer };
-    return this.#send(recipient, 'interactive', { interactive }, input.replyTo);
+    const action = { buttons: buttons.map((b) => ({ type: 'reply', reply: { id: b?.id, title: b?.title } })) };
+    return this.#sendInteractive(recipient, 'button', input, action, header);
+  }
+
+  /**
+   * Sends a text with one button that opens a web page.
+   * https://developers.facebook.com/documentation/business-messaging/whatsapp/messages/interactive-cta-url-messages
+   */
+  async sendUrlButton(to: string, input: SendUrlButtonInput): Promise<SendResult> {
+    const issues: string[] = [];
+    const recipient = this.#recipient(to, issues);
+    input = fieldsOf(input);
+    checkRequiredText(issues, 'body', input.body, MESSAGE_LIMITS.urlButtonBody);
+    checkRequiredText(issues, 'buttonText', input.buttonText, MESSAGE_LIMITS.urlButtonText);
+    if (typeof input.url !== 'string' || !/^https?:\/\//i.test(input.url) || !URL.canParse(input.url)) {
+      issues.push('url must be a web address that starts with http:// or https://');
+    }
+    if (typeof input.header === 'string') checkOptionalText(issues, 'header', input.header, MESSAGE_LIMITS.urlButtonHeaderText);
+    const header = headerObject(issues, input.header, true);
+    checkOptionalText(issues, 'footer', input.footer, MESSAGE_LIMITS.footer);
+    checkReplyTo(issues, input.replyTo);
+    fail(issues);
+    const action = { name: 'cta_url', parameters: { display_text: input.buttonText, url: input.url } };
+    return this.#sendInteractive(recipient, 'cta_url', input, action, header);
+  }
+
+  /**
+   * Asks for the user's location, with a button that lets them share it. It arrives as an incoming message
+   * of type `location`, whose `replyTo` is this message.
+   * https://developers.facebook.com/documentation/business-messaging/whatsapp/messages/location-request-messages
+   */
+  async sendLocationRequest(to: string, input: SendLocationRequestInput): Promise<SendResult> {
+    const issues: string[] = [];
+    const recipient = this.#recipient(to, issues);
+    input = fieldsOf(input);
+    checkRequiredText(issues, 'body', input.body, MESSAGE_LIMITS.locationRequestBody);
+    checkReplyTo(issues, input.replyTo);
+    fail(issues);
+    return this.#sendInteractive(recipient, 'location_request_message', input, { name: 'send_location' });
   }
 
   /**
@@ -542,20 +584,14 @@ export class WhatsAppClient {
       issues.push(`the list has ${totalRows} rows in total, the maximum is ${MESSAGE_LIMITS.listRowsMax}`);
     }
     fail(issues);
-    const interactive: Record<string, unknown> = {
-      type: 'list',
-      body: { text: input.body },
-      action: {
-        button: input.buttonText,
-        sections: sections.map(({ title, rows }) => ({
-          title,
-          rows: rows.map((row) => ({ id: row?.id, title: row?.title, description: row?.description }))
-        }))
-      }
+    const action = {
+      button: input.buttonText,
+      sections: sections.map(({ title, rows }) => ({
+        title,
+        rows: rows.map((row) => ({ id: row?.id, title: row?.title, description: row?.description }))
+      }))
     };
-    if (input.header !== undefined) interactive.header = { type: 'text', text: input.header };
-    if (input.footer !== undefined) interactive.footer = { text: input.footer };
-    return this.#send(recipient, 'interactive', { interactive }, input.replyTo);
+    return this.#sendInteractive(recipient, 'list', input, action, headerObject(issues, input.header));
   }
 
   /**
@@ -576,11 +612,7 @@ export class WhatsAppClient {
     input = fieldsOf(input);
     const types: OutgoingMediaType[] = ['image', 'video', 'audio', 'document', 'sticker'];
     if (!types.includes(input.type)) issues.push(`type must be one of ${types.join(', ')}`);
-    const hasId = input.id !== undefined;
-    const hasLink = input.link !== undefined;
-    if (hasId === hasLink) issues.push('give exactly one of id and link');
-    if (hasId && isBlank(input.id)) issues.push('id must be a non-empty string');
-    if (hasLink && isBlank(input.link)) issues.push('link must be a non-empty string');
+    checkMediaRef(issues, '', input);
     const captionAllowed = input.type === 'image' || input.type === 'video' || input.type === 'document';
     if (input.caption !== undefined) {
       if (!captionAllowed) issues.push(`${input.type} messages do not take a caption`);
@@ -619,6 +651,23 @@ export class WhatsAppClient {
     const { name, address } = input;
     const location = { latitude: decimalDegrees(input.latitude), longitude: decimalDegrees(input.longitude), name, address };
     return this.#send(recipient, 'location', { location }, input.replyTo);
+  }
+
+  /**
+   * Sends contact cards.
+   * https://developers.facebook.com/documentation/business-messaging/whatsapp/messages/contacts-messages
+   */
+  async sendContacts(to: string, input: SendContactsInput): Promise<SendResult> {
+    const issues: string[] = [];
+    const recipient = this.#recipient(to, issues);
+    input = fieldsOf(input);
+    const contacts = entriesOf(input.contacts).map((contact, i) => contactCard(issues, contact, `contact ${i + 1}`));
+    if (contacts.length < 1 || contacts.length > MESSAGE_LIMITS.contactsMax) {
+      issues.push(`contacts must have 1 to ${MESSAGE_LIMITS.contactsMax} entries, got ${contacts.length}`);
+    }
+    checkReplyTo(issues, input.replyTo);
+    fail(issues);
+    return this.#send(recipient, 'contacts', { contacts }, input.replyTo);
   }
 
   /**
@@ -758,6 +807,18 @@ export class WhatsAppClient {
       ...payload
     });
     return parseSendResponse(res);
+  }
+
+  #sendInteractive(
+    to: string,
+    type: string,
+    input: { body: string; footer?: string | undefined; replyTo?: string | undefined },
+    action: Record<string, unknown>,
+    header?: Record<string, unknown>
+  ): Promise<SendResult> {
+    const footer = input.footer === undefined ? undefined : { text: input.footer };
+    const interactive = { type, header, body: { text: input.body }, footer, action };
+    return this.#send(to, 'interactive', { interactive }, input.replyTo);
   }
 
   #post(body: Record<string, unknown>): Promise<JsonResponse> {

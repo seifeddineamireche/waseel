@@ -3,6 +3,7 @@ export { getHeader, safeEqual } from './http.js';
 export type { FetchOptions, HeadersSource, RawBody, ValueReader } from './http.js';
 export * from './phone.js';
 export * from './client.js';
+export type { OutgoingContact, OutgoingContactAddress, OutgoingContactPhone } from './contacts.js';
 export type {
   DownloadMediaOptions,
   DownloadedMedia,

@@ -163,6 +163,11 @@ await client.sendTemplate(to, {
 });
 await client.sendMedia(to, { type: 'image', link: 'https://example.com/receipts/1042.png', caption: 'Receipt' });
 await client.sendLocation(to, { latitude: 24.7136, longitude: 46.6753, name: 'Olaya branch' });
+await client.sendUrlButton(to, { body: 'Book your visit online', buttonText: 'Book now', url: 'https://example.com/book' });
+await client.sendLocationRequest(to, { body: 'Where should we deliver?' });
+await client.sendContacts(to, {
+  contacts: [{ formattedName: 'Sara, support', phones: [{ phone: '+966 50 123 4567', waId: '966501234567' }] }]
+});
 
 // incomingMessageId is the `id` of a message you received.
 await client.sendReaction(to, incomingMessageId, '👍');
@@ -170,9 +175,11 @@ await client.markAsRead(incomingMessageId, { typingIndicator: true });
 ```
 
 - The methods are:
-  - `sendText`, `sendTemplate`, `sendButtons` (1 to 3 reply buttons) and `sendList`;
+  - `sendText`, `sendTemplate`, `sendButtons` (1 to 3 reply buttons), `sendList` and `sendUrlButton` (one button that opens a web page). The `header` of `sendButtons` can also be `{ type: 'image', id }` or `{ type: 'image', link }`, and the same with `video` and `document`. The one of `sendUrlButton` takes a `link` only;
   - `sendMedia` (image, video, audio, document or sticker, by the `id` of an [uploaded file](#files) or a public `link`). Meta keeps a linked file for 10 minutes, so give a file that changes a new link. With `voice: true` an audio file is sent as a voice message, and must be Ogg with the OPUS codec;
-  - `sendLocation`, `sendReaction` and `markAsRead`, which returns nothing and also marks the earlier messages of the chat.
+  - `sendLocation`, and `sendLocationRequest`, which asks for the user's location. The answer is an incoming message of type `location`;
+  - `sendContacts`: only `formattedName` is required. A phone with its `waId` gets a button to write to that contact, and one without it a button to invite them to WhatsApp;
+  - `sendReaction` and `markAsRead`, which returns nothing and also marks the earlier messages of the chat.
 - Every send returns `{ messageId, waId, raw }`, and for some templates `messageStatus`, which says when Meta holds the message back to judge a new template. Match `messageId` with the `id` in `events.statuses` to follow the delivery.
 - Pass `replyTo` with a message id to send a message as a reply: in the third argument of `sendText` and `sendTemplate`, and in the input object of the others. WhatsApp does not show the quoted message above a template, and a reaction cannot be a reply.
 - `to` goes through `normalizePhone()` with no default country, so pass full international numbers. It is sent with a plus sign, because Meta puts the country code of your business number in front of a number without one.

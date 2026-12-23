@@ -27,7 +27,7 @@ const STRAY_MARKS_RX = /(^|\s)\p{M}+/gu;
  *    selector of emoji) and the keycap of 1️⃣, which becomes 1.
  * 3. Removes Arabic diacritics and Quranic marks, and tatweel U+0640.
  * 4. Folds alef variants أ إ آ ٱ to ا; ى to ي; ة to ه; ؤ to و; ئ to ي; and the letters that Persian, Urdu
- *    and Kurdish keyboards type in Arabic text: ی to ي; ک and ڪ to ك; and ہ ۂ ۃ ە ۀ to ه.
+ *    and Kurdish keyboards type in Arabic text: ی to ي; ک and ڪ to ك; and ھ ہ ۂ ۃ ە ۀ to ه.
  * 5. Turns Arabic-Indic (U+0660-U+0669) and Persian (U+06F0-U+06F9) digits into 0-9.
  * 6. Lower-cases (Latin letters and any other cased script).
  * 7. Replaces every other character that is not a letter, mark, number or whitespace
@@ -51,7 +51,7 @@ export function normalizeArabic(text: string): string {
     .replace(/\u0626/g, '\u064A')
     .replace(/\u06CC/g, '\u064A')
     .replace(/[\u06A9\u06AA]/g, '\u0643')
-    .replace(/[\u06C0-\u06C3\u06D5]/g, '\u0647')
+    .replace(/[\u06BE\u06C0-\u06C3\u06D5]/g, '\u0647')
     .replace(DIGIT_RX, (ch) => {
       const code = ch.charCodeAt(0);
       return String(code >= 0x06f0 ? code - 0x06f0 : code - 0x0660);

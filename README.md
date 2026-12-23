@@ -147,7 +147,7 @@ await client.markAsRead(incomingMessageId, { typingIndicator: true });
   - `sendMedia` (image, video, audio, document or sticker, by uploaded media `id` or a public `link`);
   - `sendLocation`, `sendReaction` and `markAsRead`.
 - Every send returns `{ messageId, waId, raw }`. Pass `replyTo` with a message id to send it as a reply.
-- `to` goes through `normalizePhone()` with no default country, so pass full international numbers.
+- `to` goes through `normalizePhone()` with no default country, so pass full international numbers. It is sent with a plus sign, because Meta puts the country code of your business number in front of a number without one.
 - The limits documented by Meta are checked before anything is sent: text 4096 characters, button title 20, at most 10 list rows, caption 1024 and the rest. A `MessageInputError` lists every problem at once. The full table is exported as `MESSAGE_LIMITS`.
 - The default Graph API version is `DEFAULT_GRAPH_API_VERSION`. Set `apiVersion` to pin another one.
 - The client never returns a fake result: a 2xx answer without a message id throws `WhatsAppApiError`. The access token is kept in a private field and never appears in errors, results or `JSON.stringify(client)`.

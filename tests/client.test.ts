@@ -102,7 +102,7 @@ test('sendText: exact URL, headers and body, and the result mapping', async () =
   assert.deepEqual(call.body, {
     messaging_product: 'whatsapp',
     recipient_type: 'individual',
-    to: TO,
+    to: `+${TO}`,
     type: 'text',
     text: { body: 'مرحبا' }
   });
@@ -111,13 +111,20 @@ test('sendText: exact URL, headers and body, and the result mapping', async () =
   assert.deepEqual(result.raw, OK_BODY);
 });
 
+test('the number is sent with a plus sign, whatever form it was given in', async () => {
+  // Without the plus, Meta prepends the country code of the business number.
+  const { client, calls } = setup();
+  for (const to of ['+966 50 123 4567', '00966501234567', '966501234567', '+966 0501234567']) await client.sendText(to, 'hi');
+  assert.deepEqual(calls.map((call) => call.body.to), Array(4).fill('+966501234567'));
+});
+
 test('sendText: previewUrl and replyTo', async () => {
   const { client, calls } = setup();
   await client.sendText(TO, 'see https://example.com', { previewUrl: true, replyTo: 'wamid.IN' });
   assert.deepEqual(only(calls).body, {
     messaging_product: 'whatsapp',
     recipient_type: 'individual',
-    to: TO,
+    to: `+${TO}`,
     context: { message_id: 'wamid.IN' },
     type: 'text',
     text: { preview_url: true, body: 'see https://example.com' }
@@ -167,7 +174,7 @@ test('sendTemplate: exact body with language string and components', async () =>
   assert.deepEqual(only(calls).body, {
     messaging_product: 'whatsapp',
     recipient_type: 'individual',
-    to: TO,
+    to: `+${TO}`,
     type: 'template',
     template: {
       name: 'order_confirmation',
@@ -205,7 +212,7 @@ test('sendButtons: exact body with header, footer and replyTo', async () => {
   assert.deepEqual(only(calls).body, {
     messaging_product: 'whatsapp',
     recipient_type: 'individual',
-    to: TO,
+    to: `+${TO}`,
     context: { message_id: 'wamid.IN' },
     type: 'interactive',
     interactive: {
@@ -282,7 +289,7 @@ test('sendList: exact body', async () => {
   assert.deepEqual(only(calls).body, {
     messaging_product: 'whatsapp',
     recipient_type: 'individual',
-    to: TO,
+    to: `+${TO}`,
     type: 'interactive',
     interactive: {
       type: 'list',
@@ -445,7 +452,7 @@ test('sendMedia: image by id with caption and replyTo', async () => {
   assert.deepEqual(only(calls).body, {
     messaging_product: 'whatsapp',
     recipient_type: 'individual',
-    to: TO,
+    to: `+${TO}`,
     context: { message_id: 'wamid.IN' },
     type: 'image',
     image: { id: '123', caption: 'cap' }
@@ -495,7 +502,7 @@ test('sendLocation: exact body, coordinates sent as strings', async () => {
   assert.deepEqual(only(calls).body, {
     messaging_product: 'whatsapp',
     recipient_type: 'individual',
-    to: TO,
+    to: `+${TO}`,
     type: 'location',
     location: { latitude: '24.7136', longitude: '46.6753', name: 'Riyadh', address: 'Saudi Arabia' }
   });
@@ -514,7 +521,7 @@ test('sendReaction: exact body and an empty emoji is refused', async () => {
   assert.deepEqual(only(calls).body, {
     messaging_product: 'whatsapp',
     recipient_type: 'individual',
-    to: TO,
+    to: `+${TO}`,
     type: 'reaction',
     reaction: { message_id: 'wamid.IN', emoji: '\u{1F600}' }
   });

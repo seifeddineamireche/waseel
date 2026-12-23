@@ -513,9 +513,14 @@ export class WhatsAppClient {
     }
   }
 
+  /**
+   * The `to` field. Meta: include the plus sign, since "if the plus sign is omitted, your business
+   * phone number's country calling code is prepended to the customer's phone number".
+   * https://developers.facebook.com/documentation/business-messaging/whatsapp/messages/send-messages
+   */
   #recipient(to: string, issues: string[]): string {
     try {
-      return normalizePhone(to);
+      return `+${normalizePhone(to)}`;
     } catch (err) {
       if (err instanceof MessageInputError) issues.push(...err.issues);
       else issues.push('to is not a valid phone number');

@@ -254,6 +254,46 @@ test('sendButtons: an image, a video or a document in the header', async () => {
   for (const [header, issues] of wrong) assert.deepEqual(await issuesOf(() => client.sendButtons(TO, { ...input, header: header as string })), issues);
 });
 
+test('an incoming message in the place of its media is refused, because its id is not the one of the file', async () => {
+  const message = { type: 'image', id: 'wamid.HBgLMTY0NjcwNDM1OTUVAgASGBQzQUY=', mediaId: '1166414785519855', caption: 'Menu' } as const;
+  const hint = 'id must be the id of the media: for an incoming message its mediaId, not its id';
+  assert.deepEqual(await issuesOf(() => client.sendMedia(TO, message)), [hint]);
+  assert.deepEqual(await issuesOf(() => client.sendButtons(TO, { body: 'b', buttons, header: message })), [`header: ${hint}`]);
+  const sent = await sentBy(() => client.sendMedia(TO, { ...message, id: message.mediaId }));
+  assert.deepEqual(sent.image, { id: message.mediaId, caption: 'Menu' });
+});
+
+test('options that are not an object are refused, and a condition that gives none is not', async () => {
+  const answer = { messages: [{ id: 'wamid.OUT' }], success: true, id: '1', data: [] };
+  const any = new WhatsAppClient({ accessToken: 'test-token-123', phoneNumberId: '1', messagingAccountId: '2', fetch: async () => Response.json(answer) });
+  const file = { data: Buffer.from('x'), mimeType: 'image/png', filename: 'a.png' };
+  const methods: ((opts: never) => Promise<unknown>)[] = [
+    (opts) => any.sendText(TO, 'x', opts),
+    (opts) => any.sendTemplate(TO, { name: 't', language: 'ar' }, opts),
+    (opts) => any.markAsRead('wamid.IN', opts),
+    (opts) => any.uploadMedia(file, opts),
+    (opts) => any.downloadMedia({ mediaId: '1', url: 'https://lookaside.fbsbx.com/1' }, opts),
+    (opts) => any.listTemplates(opts).next()
+  ];
+  for (const method of methods) {
+    for (const wrong of ['wamid.IN', 5000, ['wamid.IN']]) {
+      await assert.rejects(method(wrong as never), (err: unknown) => {
+        assert.ok(err instanceof MessageInputError, `${method}: ${String(err)}`);
+        assert.deepEqual(err.issues, ['the options must be an object']);
+        return true;
+      });
+    }
+    // `replyTo && { replyTo }` gives one of these when there is nothing to reply to.
+    for (const none of [undefined, null, false, '']) await method(none as never);
+  }
+});
+
+test('sendButtons: an id may be the same as a title', async () => {
+  const replies = [{ id: 'Yes', title: 'No' }, { id: 'No', title: 'Yes' }, { id: 'Later', title: 'Later' }];
+  const sent = await sentBy(() => client.sendButtons(TO, { body: 'b', buttons: replies }));
+  assert.deepEqual((sent.interactive as { action: { buttons: { reply: object }[] } }).action.buttons.map(({ reply }) => reply), replies);
+});
+
 test('sendContacts: the documented example', async () => {
   const office = { city: 'Menlo Park', state: 'CA', zip: '94025', country: 'United States' };
   const sent = await sentBy(() =>

@@ -15,6 +15,15 @@ export function fieldsOf<T extends object>(input: T): T {
   return asRecord(input) === undefined ? ({} as T) : input;
 }
 
+/**
+ * The options of a call. Anything else in their place, such as a message id, is reported, because it would be
+ * ignored without a word. But null, false and '' mean no options: `condition && { ... }` gives them.
+ */
+export function optionsOf<T extends object>(issues: string[], opts: T): T {
+  if (opts && asRecord(opts) === undefined) issues.push('the options must be an object');
+  return fieldsOf(opts);
+}
+
 /** The entries of a list. A hole in it becomes undefined, so that it is checked like the others. */
 export function entriesOf<T>(list: readonly T[] | undefined): (T | undefined)[] {
   return Array.isArray(list) ? Array.from<T>(list) : [];

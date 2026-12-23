@@ -121,10 +121,13 @@ export async function uploadBody(input: UploadMediaInput): Promise<EncodedBody> 
   }
 }
 
-/** A media id becomes part of a URL path, so it may not hold "/", "." or "?". */
+/** It becomes part of a URL path, so it may not hold "/", "." or "?". The id of a message has a "." and is refused too. */
+export function isMediaId(value: unknown): value is string {
+  return typeof value === 'string' && /^[\w-]+$/.test(value);
+}
+
 export function checkMediaId(issues: string[], mediaId: unknown): void {
-  if (typeof mediaId === 'string' && /^[\w-]+$/.test(mediaId)) return;
-  issues.push('mediaId must be the id of the media: letters, digits, - and _ only');
+  if (!isMediaId(mediaId)) issues.push('mediaId must be the id of the media: letters, digits, - and _ only');
 }
 
 /** The origins that may receive the access token in a download. */

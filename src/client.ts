@@ -5,14 +5,15 @@ import {
   checkRequiredText,
   entriesOf,
   fieldsOf,
-  isBlank
+  isBlank,
+  optionsOf
 } from './checks.js';
 import { contactCard } from './contacts.js';
 import type { OutgoingContact } from './contacts.js';
 import { ConfigurationError, MessageInputError, WhatsAppApiError } from './errors.js';
 import { graphError, joinUrl, requestBytes, requestJson, resolveFetchOptions } from './http.js';
 import type { FetchOptions, JsonRequest, JsonResponse, ResolvedFetchOptions } from './http.js';
-import { DEFAULT_MAX_DOWNLOAD_BYTES, checkMediaId, checkMediaUrl, mediaOrigins, uploadBody } from './media.js';
+import { DEFAULT_MAX_DOWNLOAD_BYTES, checkMediaId, checkMediaUrl, isMediaId, mediaOrigins, uploadBody } from './media.js';
 import type {
   DownloadMediaOptions,
   DownloadedMedia,
@@ -356,6 +357,7 @@ const TEMPLATE_NAME_PATTERN = /^[a-z0-9_]+$/;
 function checkMediaRef(issues: string[], label: string, { id, link }: { id?: unknown; link?: unknown }): void {
   if ((id === undefined) === (link === undefined)) issues.push(`${label}give exactly one of id and link`);
   if (id !== undefined && isBlank(id)) issues.push(`${label}id must be a non-empty string`);
+  else if (id !== undefined && !isMediaId(id)) issues.push(`${label}id must be the id of the media: for an incoming message its mediaId, not its id`);
   if (link !== undefined && isBlank(link)) issues.push(`${label}link must be a non-empty string`);
 }
 
@@ -486,7 +488,7 @@ export class WhatsAppClient {
   async sendText(to: string, text: string, opts: SendTextOptions = {}): Promise<SendResult> {
     const issues: string[] = [];
     const recipient = this.#recipient(to, issues);
-    opts = fieldsOf(opts);
+    opts = optionsOf(issues, opts);
     checkRequiredText(issues, 'text', text, MESSAGE_LIMITS.textBody);
     checkSendOptions(issues, opts);
     fail(issues);
@@ -507,7 +509,7 @@ export class WhatsAppClient {
     const issues: string[] = [];
     const recipient = this.#recipient(to, issues);
     template = fieldsOf(template);
-    opts = fieldsOf(opts);
+    opts = optionsOf(issues, opts);
     checkRequiredText(issues, 'template name', template.name, MESSAGE_LIMITS.templateName);
     if (!isBlank(template.name) && !TEMPLATE_NAME_PATTERN.test(template.name)) {
       issues.push('template name may contain only lowercase letters a-z, digits and underscores');
@@ -761,9 +763,12 @@ export class WhatsAppClient {
    * https://developers.facebook.com/documentation/business-messaging/whatsapp/typing-indicators
    */
   async markAsRead(messageId: string, opts: MarkAsReadOptions = {}): Promise<void> {
-    if (isBlank(messageId)) throw new MessageInputError(['messageId is required']);
+    const issues: string[] = [];
+    if (isBlank(messageId)) issues.push('messageId is required');
+    const { typingIndicator } = optionsOf(issues, opts);
+    fail(issues);
     const body: Record<string, unknown> = { messaging_product: 'whatsapp', status: 'read', message_id: messageId };
-    if (fieldsOf(opts).typingIndicator === true) body.typing_indicator = { type: 'text' };
+    if (typingIndicator === true) body.typing_indicator = { type: 'text' };
     const res = await this.#post(body);
     if (asRecord(res.body)?.success !== true) throw incomplete(res, 'mark as read: the response did not contain success: true');
   }
@@ -818,9 +823,9 @@ export class WhatsAppClient {
    */
   async downloadMedia(media: string | MediaSource, opts: DownloadMediaOptions = {}): Promise<DownloadedMedia> {
     const { mediaId, url, phoneNumberId }: MediaSource = typeof media === 'string' ? { mediaId: media } : fieldsOf(media);
-    const { maxBytes = DEFAULT_MAX_DOWNLOAD_BYTES } = fieldsOf(opts);
     const issues: string[] = [];
     checkMediaId(issues, mediaId);
+    const { maxBytes = DEFAULT_MAX_DOWNLOAD_BYTES } = optionsOf(issues, opts);
     // An incoming message has "" when the webhook did not name the number.
     if (phoneNumberId !== undefined && phoneNumberId !== '') checkDigits(issues, 'phoneNumberId', phoneNumberId);
     if (!Number.isSafeInteger(maxBytes) || maxBytes < 1) issues.push('maxBytes must be a whole number from 1');
@@ -860,8 +865,8 @@ export class WhatsAppClient {
    * https://developers.facebook.com/documentation/business-messaging/whatsapp/about-the-platform#rate-limits
    */
   async *listTemplates(opts: ListTemplatesOptions = {}): AsyncGenerator<TemplateInfo, void, undefined> {
-    const { messagingAccountId = this.#messagingAccountId, status, pageSize } = fieldsOf(opts);
     const issues: string[] = [];
+    const { messagingAccountId = this.#messagingAccountId, status, pageSize } = optionsOf(issues, opts);
     if (messagingAccountId === undefined) issues.push('messagingAccountId is required, here or in the client options');
     else checkDigits(issues, 'messagingAccountId', messagingAccountId);
     checkOptionalText(issues, 'status', status);
@@ -961,7 +966,10 @@ export class WhatsAppClient {
   }
 
   #httpFor(opts: MediaTransferOptions): ResolvedFetchOptions {
-    return resolveFetchOptions({ ...this.#http, timeoutMs: fieldsOf(opts).timeoutMs ?? this.#http.timeoutMs });
+    const issues: string[] = [];
+    const { timeoutMs } = optionsOf(issues, opts);
+    fail(issues);
+    return resolveFetchOptions({ ...this.#http, timeoutMs: timeoutMs ?? this.#http.timeoutMs });
   }
 
   /** One request to the Graph API. An answer that refuses it is thrown as WhatsAppApiError. */

@@ -85,9 +85,18 @@ function showsToken(err: unknown, token: string | undefined): boolean {
   }
 }
 
+/** What was thrown, as text. A fetch wrapper can throw anything, also a parsed answer whose message is an object. */
+function reasonOf(err: unknown): string {
+  try {
+    return String((err as Error | null)?.message ?? err);
+  } catch {
+    return 'an error that cannot be shown';
+  }
+}
+
 /** A failure before a complete answer. Left out when it quotes the token, as errors of some fetch implementations do. */
 function transportError(err: unknown, timedOutAfter: number | undefined, token: string | undefined): WhatsAppApiError {
-  const reason = (err as Error | null)?.message ?? String(err);
+  const reason = reasonOf(err);
   const leaks = quotesToken(reason, token) || showsToken(err, token);
   let message = `request failed: ${reason}`;
   if (leaks) message = 'request failed (details withheld because they contained the access token)';
@@ -121,10 +130,16 @@ async function exchange<T>(
 async function readJson(response: Response, token: string | undefined): Promise<JsonResponse> {
   const received = await response.text();
   const text = withoutToken(received, token);
+  // The token is taken out of texts and keys after parsing, because JSON may escape one of its characters, such as "/".
+  const clean = (_key: string, value: unknown): unknown => {
+    if (typeof value === 'string') return withoutToken(value, token);
+    const entries = Object.entries(asRecord(value) ?? {});
+    if (!entries.some(([key]) => quotesToken(key, token))) return value;
+    return Object.fromEntries(entries.map(([key, item]) => [withoutToken(key, token), item]));
+  };
   let body: unknown;
   try {
-    // The token is taken out after parsing, because JSON may escape one of its characters, such as "/".
-    body = JSON.parse(received, (_key, value: unknown) => (typeof value === 'string' ? withoutToken(value, token) : value));
+    body = JSON.parse(received, clean);
   } catch {
     // Empty, or not JSON.
   }

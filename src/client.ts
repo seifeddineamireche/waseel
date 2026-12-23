@@ -853,9 +853,11 @@ export class WhatsAppClient {
    *
    *     for await (const template of client.listTemplates({ status: 'APPROVED' })) console.log(template.name);
    *
-   * Meta allows 200 of these requests per hour by default, so do not ask before every message. The token
-   * needs the `whatsapp_business_management` permission.
+   * Meta allows 200 of these requests an hour by default, or 5000 to an active account with a registered
+   * phone number. Each page is one request, so do not ask before every message. The token needs the
+   * `whatsapp_business_management` permission, and its system user needs access to the Messaging account.
    * https://developers.facebook.com/documentation/business-messaging/whatsapp/templates/template-management#get-templates
+   * https://developers.facebook.com/documentation/business-messaging/whatsapp/about-the-platform#rate-limits
    */
   async *listTemplates(opts: ListTemplatesOptions = {}): AsyncGenerator<TemplateInfo, void, undefined> {
     const { messagingAccountId = this.#messagingAccountId, status, pageSize } = fieldsOf(opts);
@@ -878,8 +880,12 @@ export class WhatsAppClient {
       }
       // The last page has no `next`: https://developers.facebook.com/docs/graph-api/results
       const { cursors, next } = asRecord(paging) ?? {};
+      if (typeof next !== 'string') return;
       const after = asRecord(cursors)?.after;
-      if (typeof next !== 'string' || typeof after !== 'string') return;
+      // Without a new cursor the list would end too early, or never.
+      if (typeof after !== 'string' || after === '' || after === query.get('after')) {
+        throw incomplete(res, 'the API answered without the cursor of the next page');
+      }
       query.set('after', after);
     }
   }

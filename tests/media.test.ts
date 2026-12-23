@@ -91,6 +91,26 @@ test('uploadMedia: takes bytes of any kind, and only the part that a view covers
   }
 });
 
+test('uploadMedia: a file name cannot change the request', async () => {
+  const { client, calls } = setup([() => json({ id: MEDIA_ID })]);
+  await client.uploadMedia({ data: Buffer.from('x'), mimeType: 'image/png', filename: 'a"\r\nX: y 100%.png' });
+  const body = Buffer.from(calls[0]!.init.body as Uint8Array).toString();
+  assert.match(body, /\r\nContent-Disposition: form-data; name="file"; filename="a%22%0D%0AX: y 100%\.png"\r\nContent-Type: image\/png\r\n\r\nx\r\n--/);
+});
+
+test('uploadMedia: does not need the global FormData and Response', async () => {
+  // A program can replace them with those of the npm package undici, and not all of them.
+  const { FormData, Response } = globalThis;
+  const { client, calls } = setup([() => new Response(JSON.stringify({ id: MEDIA_ID }))]);
+  try {
+    Object.assign(globalThis, { FormData: undefined, Response: undefined });
+    await client.uploadMedia({ data: Buffer.from('x'), mimeType: 'image/png', filename: 'a.png' });
+  } finally {
+    Object.assign(globalThis, { FormData, Response });
+  }
+  assert.equal(((await sentForm(calls[0]!)).get('file') as File).name, 'a.png');
+});
+
 test('uploadMedia: sends every type that Meta supports as it is given', async () => {
   // https://developers.facebook.com/documentation/business-messaging/whatsapp/business-phone-numbers/media#supported-media-types
   const office = 'application/vnd.openxmlformats-officedocument';

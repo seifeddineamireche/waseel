@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto';
 import { types } from 'node:util';
 import { checkRequiredText } from './checks.js';
 import { ConfigurationError, MessageInputError } from './errors.js';
@@ -100,16 +101,20 @@ export async function uploadBody(input: UploadMediaInput): Promise<EncodedBody> 
   }
   checkRequiredText(issues, 'filename', filename);
   if (issues.length > 0) throw new MessageInputError(issues);
-  const form = new FormData();
-  form.append('messaging_product', 'whatsapp');
+  // Written out here, because a `fetch` that is not Node's may not know the global FormData class: the one of
+  // the npm package undici 7 sends the text "[object FormData]" in its place.
+  const boundary = `waseel-${randomUUID()}`;
+  const part = (name: string, content: string): string => `--${boundary}\r\nContent-Disposition: form-data; name="${name}"${content}`;
   // The page lists `type` as required, and its example gives the type only with the file. So both.
-  form.append('type', mimeType as string);
-  form.append('file', new Blob([data as Uint8Array<ArrayBuffer>], { type: mimeType as string }), filename as string);
-  // As bytes, because a `fetch` that is not Node's may not know this FormData class: the one of the npm
-  // package undici 7 sends the text "[object FormData]" in its place.
-  const encoded = new Response(form);
+  const beforeFile = [
+    part('messaging_product', '\r\n\r\nwhatsapp\r\n'),
+    part('type', `\r\n\r\n${mimeType}\r\n`),
+    // Browsers write a quote or a line break of a file name in this way too.
+    part('file', `; filename="${(filename as string).replace(/["\r\n]/g, encodeURIComponent)}"\r\nContent-Type: ${mimeType}\r\n\r\n`)
+  ];
+  const form = new Blob([...beforeFile, data as Uint8Array<ArrayBuffer>, `\r\n--${boundary}--\r\n`]);
   try {
-    return { type: encoded.headers.get('content-type') as string, bytes: new Uint8Array(await encoded.arrayBuffer()) };
+    return { type: `multipart/form-data; boundary=${boundary}`, bytes: new Uint8Array(await form.arrayBuffer()) };
   } catch (err) {
     // A Blob of a file that was changed or removed.
     throw new MessageInputError([`data could not be read: ${(err as Error).message}`]);

@@ -152,6 +152,24 @@ test('requestJson: something thrown that is not an Error is still reported', asy
   }
 });
 
+test('requestJson: an error whose message is not a text is still reported', async () => {
+  const cases: [thrown: unknown, message: string][] = [
+    [{ message: 403 }, 'request failed: 403'],
+    [{ message: { code: 7 } }, 'request failed: [object Object]'],
+    [Object.create(null), 'request failed: an error that cannot be shown']
+  ];
+  for (const [thrown, message] of cases) {
+    const { options } = mockFetch(() => {
+      throw thrown;
+    });
+    await assert.rejects(requestJson({ method: 'GET', url: URL_X, headers: {}, token: 'EAAJB1x2y3' }, options), (err: unknown) => {
+      assert.ok(err instanceof WhatsAppApiError, String(err));
+      assert.deepEqual([err.status, err.message, err.cause], [0, message, thrown]);
+      return true;
+    });
+  }
+});
+
 test('requestJson: a timeout of the caller\'s own fetch is not reported as timeoutMs', async () => {
   const { options } = mockFetch(() => {
     throw Object.assign(new Error('gave up after 5 seconds'), { name: 'TimeoutError' });
@@ -181,6 +199,11 @@ test('requestJson: the token is sent as a bearer token and kept out of the answe
   // JSON may escape a character of the token. PHP writes "/" as "\/".
   const slashed = mockFetch(() => new Response('{"error":{"message":"Malformed access token EAAJB\\/1x2y3","code":190}}', { status: 401 }));
   assert.deepEqual((await requestJson({ ...request, token: 'EAAJB/1x2y3' }, slashed.options)).body, res.body);
+  // A proxy or a mock can also answer with a map that has the token as a key.
+  const keyed = mockFetch(() => new Response('{"calls":[{"EAAJB\\/1x2y3":{"count":1},"other":2}]}'));
+  assert.deepEqual((await requestJson({ ...request, token: 'EAAJB/1x2y3' }, keyed.options)).body, {
+    calls: [{ '[access token]': { count: 1 }, other: 2 }]
+  });
   // A fetch wrapper may attach the whole request to its error, at any depth.
   const config = { headers: { Authorization: `Bearer ${token}` } };
   const headers = new Headers(config.headers);

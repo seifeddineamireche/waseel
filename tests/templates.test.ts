@@ -102,6 +102,21 @@ test('listTemplates: reads every page, an empty one too, and only as far as the 
   assert.equal(first.urls.length, 1);
 });
 
+test('listTemplates: a next page without a new cursor is an error, not the end and not an endless list', async () => {
+  const answer = (cursors: unknown): [unknown] => [{ data: [{ id: '1' }], paging: { cursors, next: 'https://graph.facebook.com/next' } }];
+  const message = 'the API answered without the cursor of the next page';
+  for (const cursors of [undefined, {}, { after: '' }, { after: 5 }]) {
+    const { client, urls } = setup([answer(cursors)]);
+    const templates = client.listTemplates({ messagingAccountId: ACCOUNT });
+    assert.equal(((await templates.next()).value as TemplateInfo).id, '1', 'the page itself is given');
+    await assert.rejects(templates.next(), { name: 'WhatsAppApiError', message });
+    assert.equal(urls.length, 1);
+  }
+  const { client, urls } = setup([answer({ after: 'A' }), answer({ after: 'A' })]);
+  await assert.rejects(all(client.listTemplates({ messagingAccountId: ACCOUNT })), { message });
+  assert.equal(urls.length, 2);
+});
+
 test('listTemplates: uses the account of the client unless another one is given', async () => {
   const { client, urls } = setup([[{ data: [] }], [{ data: [] }]], { messagingAccountId: '555' });
   await all(client.listTemplates());

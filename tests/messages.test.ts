@@ -277,6 +277,20 @@ test('sendUrlButton: every problem is named at once', async () => {
   }
 });
 
+test('a link to media that nobody can open is refused before it is sent', async () => {
+  const wrong = 'link must be a web address that starts with http:// or https://';
+  const input = { body: 'b', buttonText: 'Open', url: 'https://example.com' };
+  for (const link of ['/uploads/1042.png', 'example.com/a.png', '//example.com/a.png', 'C:\\img\\a.png', 'file:///tmp/a.png', 'data:image/png;base64,AA==', 'https://', '1013859600285441']) {
+    assert.deepEqual(await issuesOf(() => client.sendMedia(TO, { type: 'image', link })), [wrong], link);
+    assert.deepEqual(await issuesOf(() => client.sendButtons(TO, { body: 'b', buttons, header: { type: 'image', link } })), [`header: ${wrong}`], link);
+    assert.deepEqual(await issuesOf(() => client.sendUrlButton(TO, { ...input, header: { type: 'image', link } })), [`header: ${wrong}`], link);
+  }
+  // Sent as they are given.
+  for (const link of ['http://example.com/a.png', 'HTTPS://example.com/a.png', 'https://example.com/صورة 1.png', ' https://example.com/a.png\n', 'http://127.0.0.1:8080/a.png?x=1#y']) {
+    assert.deepEqual((await sentBy(() => client.sendMedia(TO, { type: 'image', link }))).image, { link });
+  }
+});
+
 test('sendLocationRequest: the documented example, and its limit', async () => {
   const body = "Let's start with your pickup. You can either manually *enter an address* or *share your current location*.";
   assert.deepEqual(await sentBy(() => client.sendLocationRequest(TO, { body })), {

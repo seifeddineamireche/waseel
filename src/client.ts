@@ -371,12 +371,22 @@ const MAX_RETRIES = 5;
 /** From the page named at MESSAGE_LIMITS.templateName. */
 const TEMPLATE_NAME_PATTERN = /^[a-z0-9_]+$/;
 
-/** `label` comes before the names of the fields, for media that is a part of the message. */
+function isWebAddress(text: string): boolean {
+  return /^https?:\/\//i.test(text) && URL.canParse(text);
+}
+
+/** Meta fetches the file: "URL of the media asset hosted on your public server", as its image page says. */
+function checkMediaLink(issues: string[], label: string, link: string): void {
+  if (!isWebAddress(link.trim())) issues.push(`${label}link must be a web address that starts with http:// or https://`);
+}
+
+/** Here and above, `label` comes before the names of the fields, for media that is a part of the message. */
 function checkMediaRef(issues: string[], label: string, { id, link }: { id?: unknown; link?: unknown }): void {
   if ((id === undefined) === (link === undefined)) issues.push(`${label}give exactly one of id and link`);
   if (id !== undefined && isBlank(id)) issues.push(`${label}id must be a non-empty string`);
   else if (id !== undefined && !isMediaId(id)) issues.push(`${label}id must be the id of the media: for an incoming message its mediaId, not its id`);
   if (link !== undefined && isBlank(link)) issues.push(`${label}link must be a non-empty string`);
+  else if (link !== undefined) checkMediaLink(issues, label, link as string);
 }
 
 /**
@@ -393,6 +403,7 @@ function headerObject(issues: string[], header: string | MediaHeader | undefined
   }
   if (!linkOnly) checkMediaRef(issues, 'header: ', { id, link });
   else if (id !== undefined || isBlank(link)) issues.push('header: give a link, and no id');
+  else checkMediaLink(issues, 'header: ', link as string);
   return { type, [type]: { id, link } };
 }
 
@@ -594,7 +605,7 @@ export class WhatsAppClient {
     input = fieldsOf(input);
     checkRequiredText(issues, 'body', input.body, MESSAGE_LIMITS.urlButtonBody);
     checkRequiredText(issues, 'buttonText', input.buttonText, MESSAGE_LIMITS.urlButtonText);
-    if (typeof input.url !== 'string' || !/^https?:\/\//i.test(input.url) || !URL.canParse(input.url)) {
+    if (typeof input.url !== 'string' || !isWebAddress(input.url)) {
       issues.push('url must be a web address that starts with http:// or https://');
     }
     if (typeof input.header === 'string') checkOptionalText(issues, 'header', input.header, MESSAGE_LIMITS.urlButtonHeaderText);

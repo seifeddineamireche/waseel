@@ -130,12 +130,10 @@ test('constructor: spaces and line breaks around the token, the id and the versi
 });
 
 test('constructor errors and the client never contain the token', () => {
-  try {
-    new WhatsAppClient({ accessToken: TOKEN, phoneNumberId: PHONE_ID, apiVersion: 'bad' });
-    assert.fail('should throw');
-  } catch (err) {
-    assert.ok(!String((err as Error).message).includes(TOKEN));
-  }
+  assert.throws(
+    () => new WhatsAppClient({ accessToken: TOKEN, phoneNumberId: PHONE_ID, apiVersion: 'bad' }),
+    (err: unknown) => err instanceof ConfigurationError && !inspect(err).includes(TOKEN)
+  );
   const { client } = setup();
   assert.ok(!JSON.stringify(client).includes(TOKEN));
   assert.ok(!Object.values(client).some((v) => v === TOKEN));

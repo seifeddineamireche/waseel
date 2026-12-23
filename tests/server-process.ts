@@ -1,7 +1,7 @@
 import { fork, type ChildProcess } from 'node:child_process';
 import { createHmac } from 'node:crypto';
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
-import { request } from 'node:http';
+import { Agent, request } from 'node:http';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import ts from 'typescript';
@@ -12,10 +12,8 @@ export const VERIFY_TOKEN = 'example-verify-token';
 // In place of the Graph API: it reports what was sent, refuses a recipient that ends in 1, and takes its time
 // with a list for one that ends in 5. A stopped test run leaves no server and no folder behind.
 const FAKE_FETCH = `import { rmSync as removeFolder } from 'node:fs';
-process.on('disconnect', () => {
-  removeFolder(new URL('.', import.meta.url), { recursive: true, force: true });
-  process.exit();
-});
+removeFolder(new URL('.', import.meta.url), { recursive: true, force: true }); // the program is in memory now
+process.on('disconnect', () => process.exit());
 process.channel.unref();
 globalThis.fetch = async (_url, init) => {
   const body = JSON.parse(init.body);
@@ -64,6 +62,7 @@ export class ServerProcess {
 
   async start(): Promise<void> {
     this.port = await new Promise<number>((resolve, reject) => {
+      setTimeout(() => reject(new Error(`the example gave no port within 30 seconds: ${this.logged}`)), 30_000).unref();
       const log = (chunk: unknown): void => {
         this.logged += String(chunk);
         const [, port] = /listening on port (\d+)/.exec(this.logged) ?? [];
@@ -87,7 +86,8 @@ export class ServerProcess {
 
   request(method: string, path: string, body?: string | Buffer, headers: Record<string, string> = {}): Promise<{ status: number; text: string }> {
     return new Promise((resolve, reject) => {
-      const req = request({ host: '127.0.0.1', port: this.port, method, path, headers, timeout: 5000 }, (res) => {
+      // An agent of its own does not send this to the proxy of NODE_USE_ENV_PROXY.
+      const req = request({ host: '127.0.0.1', port: this.port, method, path, headers, timeout: 5000, agent: new Agent() }, (res) => {
         const chunks: Buffer[] = [];
         res.on('data', (chunk: Buffer) => chunks.push(chunk));
         res.on('end', () => resolve({ status: res.statusCode ?? 0, text: Buffer.concat(chunks).toString('utf8') }));

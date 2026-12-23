@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { WhatsAppClient, type MediaHeader, type SendContactsInput, type SendResult } from '../src/client.js';
+import { WhatsAppClient, type MediaHeader, type SendContactsInput, type SendOptions, type SendResult } from '../src/client.js';
 import { MessageInputError } from '../src/errors.js';
 
 // The recipient, texts and expected bodies are those of the examples in Meta's pages.
@@ -37,6 +37,29 @@ async function issuesOf(send: () => Promise<SendResult>): Promise<string[]> {
 }
 
 const envelope = { messaging_product: 'whatsapp', recipient_type: 'individual', to: TO };
+
+test('callbackData goes with every kind of message, next to replyTo', async () => {
+  const buttons = [{ id: 'a', title: 'A' }];
+  const kinds: ((opts: SendOptions) => Promise<SendResult>)[] = [
+    (opts) => client.sendText(TO, 'x', opts),
+    (opts) => client.sendTemplate(TO, { name: 't', language: 'ar' }, opts),
+    (opts) => client.sendButtons(TO, { body: 'b', buttons, ...opts }),
+    (opts) => client.sendList(TO, { body: 'b', buttonText: 'Open', sections: [{ rows: buttons }], ...opts }),
+    (opts) => client.sendUrlButton(TO, { body: 'b', buttonText: 'Open', url: 'https://example.com', ...opts }),
+    (opts) => client.sendLocationRequest(TO, { body: 'b', ...opts }),
+    (opts) => client.sendMedia(TO, { type: 'image', id: '1', ...opts }),
+    (opts) => client.sendLocation(TO, { latitude: 1, longitude: 2, ...opts }),
+    (opts) => client.sendContacts(TO, { contacts: [{ formattedName: 'n' }], ...opts })
+  ];
+  for (const send of kinds) {
+    const sent = await sentBy(() => send({ callbackData: 'order 1042', replyTo: 'wamid.IN' }));
+    assert.equal(sent.biz_opaque_callback_data, 'order 1042', String(sent.type));
+    assert.deepEqual(sent.context, { message_id: 'wamid.IN' });
+    assert.ok(!('biz_opaque_callback_data' in (await sentBy(() => send({})))), String(sent.type));
+    assert.deepEqual(await issuesOf(() => send({ callbackData: ' ' })), ['callbackData must not be empty (leave it out instead)']);
+    assert.deepEqual(await issuesOf(() => send({ callbackData: 1042 as never })), ['callbackData must be a string']);
+  }
+});
 
 test('sendUrlButton: the documented example', async () => {
   const url = 'https://www.luckyshrub.com?clickID=kqDGWd24Q5TRwoEQTICY7W1JKoXvaZOXWAS7h1P76s0R7Paec4';

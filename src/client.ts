@@ -136,7 +136,17 @@ export interface ReplyOption {
   replyTo?: string | undefined;
 }
 
-export interface SendTextOptions extends ReplyOption {
+/** What every message can have, except a reaction. */
+export interface SendOptions extends ReplyOption {
+  /**
+   * Any text of yours, such as an order number. Every status of the message brings it back as
+   * `callbackData` (sent as `biz_opaque_callback_data`).
+   * https://developers.facebook.com/documentation/business-messaging/whatsapp/webhooks/reference/messages/status
+   */
+  callbackData?: string | undefined;
+}
+
+export interface SendTextOptions extends SendOptions {
   /** Ask WhatsApp to render a preview of the first URL (it must start with http:// or https://). */
   previewUrl?: boolean | undefined;
 }
@@ -231,7 +241,7 @@ export interface ReplyButton {
   title: string;
 }
 
-export interface SendButtonsInput extends ReplyOption {
+export interface SendButtonsInput extends SendOptions {
   body: string;
   buttons: ReplyButton[];
   /** Text, or an image, a video or a document. */
@@ -239,7 +249,7 @@ export interface SendButtonsInput extends ReplyOption {
   footer?: string | undefined;
 }
 
-export interface SendUrlButtonInput extends ReplyOption {
+export interface SendUrlButtonInput extends SendOptions {
   body: string;
   /** Label of the button. */
   buttonText: string;
@@ -250,11 +260,11 @@ export interface SendUrlButtonInput extends ReplyOption {
   footer?: string | undefined;
 }
 
-export interface SendLocationRequestInput extends ReplyOption {
+export interface SendLocationRequestInput extends SendOptions {
   body: string;
 }
 
-export interface SendContactsInput extends ReplyOption {
+export interface SendContactsInput extends SendOptions {
   /** Up to 257 cards. Meta recommends fewer. */
   contacts: OutgoingContact[];
 }
@@ -270,7 +280,7 @@ export interface ListSection {
   rows: ListRow[];
 }
 
-export interface SendListInput extends ReplyOption {
+export interface SendListInput extends SendOptions {
   body: string;
   /** Label of the button that opens the list. */
   buttonText: string;
@@ -282,7 +292,7 @@ export interface SendListInput extends ReplyOption {
 
 export type OutgoingMediaType = 'image' | 'video' | 'audio' | 'document' | 'sticker';
 
-export interface SendMediaInput extends ReplyOption {
+export interface SendMediaInput extends SendOptions {
   type: OutgoingMediaType;
   /** Id of uploaded media. Meta recommends it over `link`. Give exactly one of `id` and `link`. */
   id?: string | undefined;
@@ -299,7 +309,7 @@ export interface SendMediaInput extends ReplyOption {
   voice?: boolean | undefined;
 }
 
-export interface SendLocationInput extends ReplyOption {
+export interface SendLocationInput extends SendOptions {
   latitude: number;
   longitude: number;
   name?: string | undefined;
@@ -352,8 +362,9 @@ function decimalDegrees(value: number): string {
   return decimals === '-0' ? '0' : decimals;
 }
 
-function checkReplyTo(issues: string[], replyTo: unknown): void {
+function checkSendOptions(issues: string[], { replyTo, callbackData }: SendOptions): void {
   if (replyTo !== undefined && isBlank(replyTo)) issues.push('replyTo must be a non-empty message id');
+  checkOptionalText(issues, 'callbackData', callbackData);
 }
 
 /** The errors do not repeat the URL, because it may hold a password. */
@@ -437,9 +448,9 @@ export class WhatsAppClient {
     const recipient = this.#recipient(to, issues);
     opts = fieldsOf(opts);
     checkRequiredText(issues, 'text', text, MESSAGE_LIMITS.textBody);
-    checkReplyTo(issues, opts.replyTo);
+    checkSendOptions(issues, opts);
     fail(issues);
-    return this.#send(recipient, 'text', { text: { body: text, preview_url: opts.previewUrl } }, opts.replyTo);
+    return this.#send(recipient, 'text', { text: { body: text, preview_url: opts.previewUrl } }, opts);
   }
 
   /**
@@ -452,7 +463,7 @@ export class WhatsAppClient {
    * https://developers.facebook.com/documentation/business-messaging/whatsapp/templates/components
    * With `replyTo`, WhatsApp does not show the quoted message above a template.
    */
-  async sendTemplate(to: string, template: TemplateMessage, opts: ReplyOption = {}): Promise<SendResult> {
+  async sendTemplate(to: string, template: TemplateMessage, opts: SendOptions = {}): Promise<SendResult> {
     const issues: string[] = [];
     const recipient = this.#recipient(to, issues);
     template = fieldsOf(template);
@@ -468,11 +479,11 @@ export class WhatsAppClient {
     } catch (err) {
       issues.push(`template components cannot be written as JSON: ${String((err as Error)?.message).split('\n')[0]}`);
     }
-    checkReplyTo(issues, opts.replyTo);
+    checkSendOptions(issues, opts);
     fail(issues);
     const policy = typeof template.language === 'string' ? undefined : template.language.policy;
     const body = { name: template.name, language: { code, policy }, components: template.components };
-    return this.#send(recipient, 'template', { template: body }, opts.replyTo);
+    return this.#send(recipient, 'template', { template: body }, opts);
   }
 
   /**
@@ -488,7 +499,7 @@ export class WhatsAppClient {
     checkOptionalText(issues, 'footer', input.footer, MESSAGE_LIMITS.footer);
     if (typeof input.header === 'string' && isBlank(input.header)) issues.push('header must be a non-empty string');
     const header = headerObject(issues, input.header);
-    checkReplyTo(issues, input.replyTo);
+    checkSendOptions(issues, input);
     const buttons = entriesOf(input.buttons);
     if (buttons.length < 1 || buttons.length > MESSAGE_LIMITS.buttonsMax) {
       issues.push(`buttons must have 1 to ${MESSAGE_LIMITS.buttonsMax} entries, got ${buttons.length}`);
@@ -523,7 +534,7 @@ export class WhatsAppClient {
     if (typeof input.header === 'string') checkOptionalText(issues, 'header', input.header, MESSAGE_LIMITS.urlButtonHeaderText);
     const header = headerObject(issues, input.header, true);
     checkOptionalText(issues, 'footer', input.footer, MESSAGE_LIMITS.footer);
-    checkReplyTo(issues, input.replyTo);
+    checkSendOptions(issues, input);
     fail(issues);
     const action = { name: 'cta_url', parameters: { display_text: input.buttonText, url: input.url } };
     return this.#sendInteractive(recipient, 'cta_url', input, action, header);
@@ -539,7 +550,7 @@ export class WhatsAppClient {
     const recipient = this.#recipient(to, issues);
     input = fieldsOf(input);
     checkRequiredText(issues, 'body', input.body, MESSAGE_LIMITS.locationRequestBody);
-    checkReplyTo(issues, input.replyTo);
+    checkSendOptions(issues, input);
     fail(issues);
     return this.#sendInteractive(recipient, 'location_request_message', input, { name: 'send_location' });
   }
@@ -559,7 +570,7 @@ export class WhatsAppClient {
     checkRequiredText(issues, 'buttonText', input.buttonText, MESSAGE_LIMITS.listButtonText);
     checkOptionalText(issues, 'header', input.header, MESSAGE_LIMITS.listHeaderText);
     checkOptionalText(issues, 'footer', input.footer, MESSAGE_LIMITS.footer);
-    checkReplyTo(issues, input.replyTo);
+    checkSendOptions(issues, input);
     const sections = entriesOf(input.sections).map((section) => ({ title: section?.title, rows: entriesOf(section?.rows) }));
     if (sections.length < 1 || sections.length > MESSAGE_LIMITS.listSectionsMax) {
       issues.push(`sections must have 1 to ${MESSAGE_LIMITS.listSectionsMax} entries, got ${sections.length}`);
@@ -623,10 +634,10 @@ export class WhatsAppClient {
       else if (isBlank(input.filename)) issues.push('filename must be a non-empty string');
     }
     if (input.voice !== undefined && input.type !== 'audio') issues.push(`${input.type} messages do not take voice`);
-    checkReplyTo(issues, input.replyTo);
+    checkSendOptions(issues, input);
     fail(issues);
     const { voice, id, link, caption, filename } = input;
-    return this.#send(recipient, input.type, { [input.type]: { voice, id, link, caption, filename } }, input.replyTo);
+    return this.#send(recipient, input.type, { [input.type]: { voice, id, link, caption, filename } }, input);
   }
 
   /**
@@ -646,11 +657,11 @@ export class WhatsAppClient {
     }
     if (input.name !== undefined && typeof input.name !== 'string') issues.push('name must be a string');
     if (input.address !== undefined && typeof input.address !== 'string') issues.push('address must be a string');
-    checkReplyTo(issues, input.replyTo);
+    checkSendOptions(issues, input);
     fail(issues);
     const { name, address } = input;
     const location = { latitude: decimalDegrees(input.latitude), longitude: decimalDegrees(input.longitude), name, address };
-    return this.#send(recipient, 'location', { location }, input.replyTo);
+    return this.#send(recipient, 'location', { location }, input);
   }
 
   /**
@@ -665,9 +676,9 @@ export class WhatsAppClient {
     if (contacts.length < 1 || contacts.length > MESSAGE_LIMITS.contactsMax) {
       issues.push(`contacts must have 1 to ${MESSAGE_LIMITS.contactsMax} entries, got ${contacts.length}`);
     }
-    checkReplyTo(issues, input.replyTo);
+    checkSendOptions(issues, input);
     fail(issues);
-    return this.#send(recipient, 'contacts', { contacts }, input.replyTo);
+    return this.#send(recipient, 'contacts', { contacts }, input);
   }
 
   /**
@@ -683,7 +694,7 @@ export class WhatsAppClient {
     if (isBlank(messageId)) issues.push('messageId is required');
     if (isBlank(emoji)) issues.push('emoji is required');
     fail(issues);
-    return this.#send(recipient, 'reaction', { reaction: { message_id: messageId, emoji } }, undefined);
+    return this.#send(recipient, 'reaction', { reaction: { message_id: messageId, emoji } });
   }
 
   /**
@@ -796,13 +807,14 @@ export class WhatsAppClient {
   }
 
   /** JSON leaves out every field that is undefined, here and in the payload. */
-  async #send(to: string, type: string, payload: Record<string, unknown>, replyTo: string | undefined): Promise<SendResult> {
+  async #send(to: string, type: string, payload: Record<string, unknown>, opts: SendOptions = {}): Promise<SendResult> {
     const res = await this.#post({
       messaging_product: 'whatsapp',
       recipient_type: 'individual',
       to,
       messaging_account_id: this.#messagingAccountId,
-      context: replyTo === undefined ? undefined : { message_id: replyTo },
+      context: opts.replyTo === undefined ? undefined : { message_id: opts.replyTo },
+      biz_opaque_callback_data: opts.callbackData,
       type,
       ...payload
     });
@@ -812,13 +824,13 @@ export class WhatsAppClient {
   #sendInteractive(
     to: string,
     type: string,
-    input: { body: string; footer?: string | undefined; replyTo?: string | undefined },
+    input: SendOptions & { body: string; footer?: string | undefined },
     action: Record<string, unknown>,
     header?: Record<string, unknown>
   ): Promise<SendResult> {
     const footer = input.footer === undefined ? undefined : { text: input.footer };
     const interactive = { type, header, body: { text: input.body }, footer, action };
-    return this.#send(to, 'interactive', { interactive }, input.replyTo);
+    return this.#send(to, 'interactive', { interactive }, input);
   }
 
   #post(body: Record<string, unknown>): Promise<JsonResponse> {

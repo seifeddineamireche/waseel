@@ -112,11 +112,12 @@ createServer(async (req, res) => {
       return void res.writeHead(200, { 'Content-Type': 'text/plain' }).end(challenge);
     }
 
-    // One buffer: a list of chunks can take hundreds of times the size of the body.
-    const buffer = Buffer.allocUnsafe(MAX_BODY_BYTES);
+    // One buffer that grows: a list of chunks can take hundreds of times the size of the body.
+    let buffer = Buffer.alloc(0);
     let size = 0;
     for await (const chunk of req) {
       if (size + chunk.length > MAX_BODY_BYTES) return void res.writeHead(413, { Connection: 'close' }).end();
+      if (size + chunk.length > buffer.length) buffer = Buffer.concat([buffer], 2 * (size + chunk.length));
       size += chunk.copy(buffer, size);
     }
     const body = buffer.subarray(0, size);
@@ -145,6 +146,8 @@ A complete bot, with a menu, orders and the location of the customer, is in [`ex
 Keep the `try`, the size limit and the single buffer in your own server: an error that escapes an async handler stops the process, and anyone can call this URL, because the signature can only be checked once the body has been read. After a 200, do not count on Meta sending the webhook again: hand the work to a queue if you cannot afford to lose a message.
 
 `message.from` is the sender's phone number, which `sendText` accepts as it is. It can be missing for a user who has a WhatsApp username. Send to `message.userId` then, as the example does. To recognize a person, use `message.userId` too, as Meta advises: it is there with or without a phone number. It changes when they change their number, and a message of type `system` then gives you `previousUserId` and `newUserId`, so update what you stored. A message with a `groupId` was written in a group, and `from` is the person who wrote it, so replying to `from` would answer them privately.
+
+A client sends from one phone number. If your app has several, their webhooks all come to this URL by default. `message.phoneNumberId` tells you which number the user wrote to, so answer with the client of that number.
 
 ## Sending messages
 

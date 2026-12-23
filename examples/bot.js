@@ -63,6 +63,11 @@ const route = createKeywordRouter([
  * @type {Map<string, { id: string, dish: string }>}
  */
 const orders = new Map();
+/**
+ * The last message of each customer, until it is answered.
+ * @type {Map<string, { id: string, done: Promise<void> }>}
+ */
+const last = new Map();
 
 /**
  * @param {string} to
@@ -101,6 +106,8 @@ async function answer(to, user, message) {
       });
       return;
     default:
+      // Many photos at once, or a question in several short messages: greet only after the last one.
+      if (last.get(user)?.id !== message.id) return;
       await client.sendButtons(to, {
         body: `أهلا${message.contactName ? ` ${message.contactName}` : ''}! كيف نساعدك؟`,
         buttons: [
@@ -120,11 +127,6 @@ const report = (err) => console.error(err instanceof Error ? err.message : err);
  * @type {Set<string>}
  */
 const seen = new Set();
-/**
- * The last job of each customer.
- * @type {Map<string, Promise<void>>}
- */
-const jobs = new Map();
 
 /**
  * The messages of one customer are answered in order, and those of different customers side by side.
@@ -135,16 +137,20 @@ function handle(message) {
   seen.add(message.id);
   if (seen.size > 10_000) seen.delete(/** @type {string} */ (seen.values().next().value));
 
+  if (message.phoneNumberId !== client.phoneNumberId) return; // written to another number of the same app
   const to = message.from ?? message.userId; // a customer with a username can hide their number
   const user = message.userId ?? message.from; // Meta advises to recognize people by the user id
   if (to === undefined || user === undefined || message.groupId !== undefined) return;
   if (message.type === 'reaction' || message.type === 'system') return;
+  // Of the messages that Meta cannot show, answer only the first one of a new customer (131060). The others can
+  // come from a business that uses the API too, and two bots would answer each other for ever.
+  if (message.type === 'unsupported' && !message.errors.some(({ code }) => code === 131060)) return;
   // After an outage Meta delivers old webhooks too. When 24 hours have passed, only a template can be sent.
   if (!isWithinServiceWindow(message.timestamp)) return;
 
-  const job = (jobs.get(user) ?? Promise.resolve()).then(() => answer(to, user, message)).catch(report);
-  jobs.set(user, job);
-  void job.then(() => jobs.get(user) === job && jobs.delete(user));
+  const done = (last.get(user)?.done ?? Promise.resolve()).then(() => answer(to, user, message)).catch(report);
+  last.set(user, { id: message.id, done });
+  void done.then(() => last.get(user)?.id === message.id && last.delete(user));
 }
 
 const MAX_BODY_BYTES = 4 * 1024 * 1024; // Meta's webhooks can be up to 3 MB
@@ -159,11 +165,12 @@ const server = createServer(async (req, res) => {
       return void res.writeHead(200, { 'Content-Type': 'text/plain' }).end(challenge);
     }
 
-    // One buffer: a list of chunks can take hundreds of times the size of the body.
-    const buffer = Buffer.allocUnsafe(MAX_BODY_BYTES);
+    // One buffer that grows: a list of chunks can take hundreds of times the size of the body.
+    let buffer = Buffer.alloc(0);
     let size = 0;
     for await (const chunk of req) {
       if (size + chunk.length > MAX_BODY_BYTES) return void res.writeHead(413, { Connection: 'close' }).end();
+      if (size + chunk.length > buffer.length) buffer = Buffer.concat([buffer], 2 * (size + chunk.length));
       size += chunk.copy(buffer, size);
     }
     const events = verifyWebhook({ body: buffer.subarray(0, size), headers: req.headers }, APP_SECRET);
@@ -184,5 +191,10 @@ server.listen(Number(process.env.PORT || 3000), () => {
   const address = server.address();
   console.log(`listening on port ${typeof address === 'object' ? address?.port : address}`);
 });
-// Stop taking webhooks, and end when the answers that have started are sent.
-for (const signal of ['SIGINT', 'SIGTERM']) process.once(signal, () => server.close());
+// Stop taking webhooks, and end when the messages that have come in are answered.
+for (const signal of ['SIGINT', 'SIGTERM']) {
+  process.once(signal, () => {
+    server.close();
+    setTimeout(() => server.closeAllConnections(), 5000).unref(); // those that never finish their request
+  });
+}

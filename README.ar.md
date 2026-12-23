@@ -114,11 +114,12 @@ createServer(async (req, res) => {
       return void res.writeHead(200, { 'Content-Type': 'text/plain' }).end(challenge);
     }
 
-    // مخزن واحد: قائمة القطع قد تأخذ من الذاكرة مئات أضعاف حجم الطلب
-    const buffer = Buffer.allocUnsafe(MAX_BODY_BYTES);
+    // مخزن واحد يكبر عند الحاجة: قائمة القطع قد تأخذ من الذاكرة مئات أضعاف حجم الطلب
+    let buffer = Buffer.alloc(0);
     let size = 0;
     for await (const chunk of req) {
       if (size + chunk.length > MAX_BODY_BYTES) return void res.writeHead(413, { Connection: 'close' }).end();
+      if (size + chunk.length > buffer.length) buffer = Buffer.concat([buffer], 2 * (size + chunk.length));
       size += chunk.copy(buffer, size);
     }
     const body = buffer.subarray(0, size);
@@ -147,6 +148,8 @@ createServer(async (req, res) => {
 أبقِ على `try` وحد الحجم والمخزن الواحد في خادمك: الخطأ الذي يفلت من دالة async يوقف البرنامج، وأي شخص يستطيع أن يطلب هذا العنوان، لأن التوقيع لا يُفحص إلا بعد قراءة الجسم. وبعد أن تجيب بـ 200 لا تعتمد على أن تعيد Meta إرسال الـ webhook: سلّم العمل إلى طابور (queue) إذا كنت لا تحتمل ضياع رسالة.
 
 في `message.from` رقم هاتف المرسل، ويقبله `sendText` كما هو. وقد يغيب إذا كان للمستخدم اسم مستخدم في WhatsApp، فأرسل عندها إلى `message.userId` كما في المثال. وللتعرّف على الشخص استعمل `message.userId` أيضًا كما تنصح Meta، فهو موجود مع رقم الهاتف وبدونه. ويتغير عندما يغيّر الشخص رقمه، فتعطيك رسالة من نوع `system` القيمتين `previousUserId` و`newUserId`، فحدّث ما خزّنته. والرسالة التي لها `groupId` كُتبت في مجموعة، و`from` هو من كتبها، فالرد على `from` يصل إليه وحده.
+
+يرسل العميل (`client`) من رقم هاتف واحد. وإذا كان لتطبيقك عدة أرقام فإن الـ webhooks الخاصة بها كلها تصل إلى هذا العنوان افتراضيًا. ويخبرك `message.phoneNumberId` بالرقم الذي كتب إليه المستخدم، فأجب بالعميل الخاص بذلك الرقم.
 
 ## إرسال الرسائل
 

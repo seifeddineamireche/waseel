@@ -1,6 +1,7 @@
 import { after, before, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
+import { connect } from 'node:net';
 import { ServerProcess, VERIFY_TOKEN, until } from './server-process.js';
 import { path, typeProblems } from './type-check.js';
 
@@ -101,7 +102,20 @@ test('the example bot: answers a customer without a visible number, and one refu
   await say(text('مرحبا'), refused);
 });
 
-test('the example bot: does not answer a repeated webhook, a group, a reaction or an old message', async () => {
+test('the example bot: greets once when many messages come together', async () => {
+  const from = '213550000004';
+  const timestamp = String(Math.floor(Date.now() / 1000));
+  const before = bot.sent.length;
+  const photos = Array.from({ length: 30 }, (_, i) => ({ id: `wamid.PHOTO${i}`, timestamp, from, type: 'image', image: { id: String(i) } }));
+  const menu = { id: 'wamid.MENU', timestamp, from, ...text('القائمة') };
+  assert.equal(await bot.deliver({ messages: [...photos.slice(0, 15), menu, ...photos.slice(15)] }), 200);
+  await until(() => bot.sent.length >= before + 2);
+  await say(text('وقتاش تفتحو'), { from }); // answered after all the others
+  const kinds = bot.sent.slice(before).map((message) => (message.interactive as Interactive | undefined)?.type ?? message.type);
+  assert.deepEqual(kinds, ['list', 'button', 'text']);
+});
+
+test('the example bot: does not answer a repeated webhook, a group, a reaction, an old message or another bot', async () => {
   const now = String(Math.floor(Date.now() / 1000));
   const from = '213550000003';
   const before = bot.sent.length;
@@ -111,12 +125,18 @@ test('the example bot: does not answer a repeated webhook, a group, a reaction o
     hello,
     { ...hello, id: 'wamid.GROUP', group_id: 'Y2FwaV9ncm91cDox' },
     { id: 'wamid.REACTION', timestamp: now, from, type: 'reaction', reaction: { message_id: 'wamid.OUT', emoji: '👍' } },
-    { ...hello, id: 'wamid.OLD', timestamp: String(Number(now) - 24 * 60 * 60) }
+    { ...hello, id: 'wamid.OLD', timestamp: String(Number(now) - 24 * 60 * 60) },
+    // As when a business that uses the API writes to this number, which could be the same bot.
+    { id: 'wamid.BOT', timestamp: now, from, type: 'unsupported', errors: [{ code: 131051 }], unsupported: { type: 'interactive' } }
   ];
   assert.equal(await bot.deliver({ messages }), 200);
   await until(() => bot.sent.length > before);
   assert.equal(await bot.deliver({ messages: [hello] }), 200);
-  await say(text('مرحبا'), { from }); // answered after the others, because one customer is served in order
+  const otherNumber = { display_phone_number: '15550783882', phone_number_id: '106540352242923' };
+  assert.equal(await bot.deliver({ metadata: otherNumber, messages: [{ ...hello, id: 'wamid.OTHER' }] }), 200);
+  // Answered after the others, because one customer is served in order. Meta cannot show the first message to a
+  // number that is also in the WhatsApp Business app.
+  await say({ type: 'unsupported', errors: [{ code: 131060 }] }, { from });
   assert.equal(bot.sent.length, before + 2);
 });
 
@@ -146,12 +166,19 @@ test('the example bot: says at start which variable is missing or wrong', async 
 
 // Windows has no such signal: it ends the process at once.
 test('the example bot: ends by itself when it is asked to stop', { skip: process.platform === 'win32' }, async () => {
-  const stopped = new ServerProcess(code, { PORT: '0', SUPPORT_PHONE: '+213550123456' });
+  const quick = code.replace('closeAllConnections(), 5000)', 'closeAllConnections(), 200)');
+  assert.notEqual(quick, code);
+  const stopped = new ServerProcess(quick, { PORT: '0', SUPPORT_PHONE: '+213550123456' });
   try {
     await stopped.start();
+    const silent = connect(stopped.port, '127.0.0.1').on('error', () => {}); // a client that never sends a request
+    await new Promise((resolve) => silent.once('connect', resolve));
+    await stopped.request('GET', '/other'); // the server has taken both connections
     const exit = new Promise((resolve) => stopped.child.once('exit', resolve));
     stopped.child.kill('SIGTERM');
-    assert.equal(await exit, 0);
+    const late = new Promise((resolve) => setTimeout(resolve, 5000, 'still running after 5 seconds').unref());
+    assert.equal(await Promise.race([exit, late]), 0);
+    silent.destroy();
   } finally {
     stopped.stop();
   }

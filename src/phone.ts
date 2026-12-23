@@ -18,7 +18,9 @@ export interface NormalizePhoneOptions {
    *   is dropped: with '7' and 10, 8 912 345-67-89 gives 79123456789;
    * - a national number of any other length is refused.
    *
-   * A number from another country that has the same length and no plus sign is read as national too.
+   * A number from another country that has the same length and no plus sign is read as national too. A
+   * number that can be national or start with `defaultCountryCode`, each with a length in the list, is
+   * refused: with '62' and `[9, 10, 11]`, 62812345678 has 11 digits, and 9 after the 62.
    */
   nationalNumberLength?: number | readonly number[] | undefined;
 }
@@ -161,7 +163,7 @@ function checkOptions(options: NormalizePhoneOptions): readonly number[] {
  * - A number with a single leading 0 is national and needs `defaultCountryCode`. The 0 is dropped,
  *   except where it is part of the number. Without `defaultCountryCode` this throws.
  * - Any other number is taken as already starting with its country code, unless its length is one
- *   of `nationalNumberLength`.
+ *   of `nationalNumberLength`. With that option, `966 0501234567` loses its 0 too.
  * - The result must be 8 to 15 digits (the E.164 maximum is 15) and must not start with 0.
  *
  * Throws MessageInputError for bad input and ConfigurationError for a bad option.
@@ -217,19 +219,31 @@ export function normalizePhone(input: string, options: NormalizePhoneOptions = {
     digits = internationalDigits(text);
   } else if (defaultCode === undefined) {
     digits = written;
-  } else if (nationalLengths.includes(written.length)) {
-    digits = defaultCode + written;
-  } else if (written.startsWith(prefix8) && nationalLengths.includes(written.length - prefix8.length)) {
-    digits = defaultCode + written.slice(prefix8.length);
   } else {
-    const code = codeBeforeTrunkZero(written);
-    if (code !== undefined) {
+    const international = internationalDigits(text); // without the 0 of "966 0501234567"
+    const isNational = nationalLengths.includes(written.length);
+    const hasCode = written.startsWith(defaultCode) && nationalLengths.includes(international.length - defaultCode.length);
+    if (isNational && hasCode) {
       throw new MessageInputError([
-        `a number without + is read as international, but no number has a 0 after country code ${code}: ` +
-          'write it with +, or set nationalNumberLength if it is a national number without its leading 0'
+        `the number can be national, or start with country code ${defaultCode}: write it with + and its country code`
       ]);
     }
-    digits = written;
+    if (isNational) {
+      digits = defaultCode + written;
+    } else if (hasCode) {
+      digits = international;
+    } else if (written.startsWith(prefix8) && nationalLengths.includes(written.length - prefix8.length)) {
+      digits = defaultCode + written.slice(prefix8.length);
+    } else {
+      const code = codeBeforeTrunkZero(written);
+      if (code !== undefined) {
+        throw new MessageInputError([
+          `a number without + is read as international, but no number has a 0 after country code ${code}: ` +
+            'write it with +, or set nationalNumberLength if it is a national number without its leading 0'
+        ]);
+      }
+      digits = written;
+    }
   }
 
   if (digits.startsWith('0')) {

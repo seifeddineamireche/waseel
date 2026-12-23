@@ -287,6 +287,35 @@ test('normalizePhone: nationalNumberLength takes several lengths and checks nati
   assert.equal(normalizePhone('+33612345678', dz), '33612345678');
 });
 
+test('normalizePhone: with nationalNumberLength, a trunk 0 after the default country code is dropped without a plus too', () => {
+  const cases: [string, string, number[], string][] = [
+    ['966 0501234567', '966', [9], '966501234567'],
+    ['2130550123456', '213', [8, 9], '213550123456'],
+    ['213-021-23-45-67', '213', [8, 9], '21321234567'],
+    ['36 06 20 123 4567', '36', [8, 9], '36201234567'], // Hungary dials 06, not 0.
+    ['241 06 04 60 68', '241', [7, 8], '24106046068'] // Gabon has numbers that start with a 0.
+  ];
+  for (const [input, defaultCountryCode, nationalNumberLength, digits] of cases) {
+    assert.equal(normalizePhone(input, { defaultCountryCode, nationalNumberLength }), digits, input);
+  }
+  // Not the length of a national number, and the code of another country: 49012345 can be a landline of Adrar without its 0.
+  for (const input of ['966 050123456', '966 05012345678', '49012345', '490301234567']) {
+    assert.throws(() => normalizePhone(input, { defaultCountryCode: '966', nationalNumberLength: 9 }), /has a 0 after country code/, input);
+  }
+});
+
+test('normalizePhone: a number that is national or starts with the default country code, both with a right length, is refused', () => {
+  // Indonesian mobile numbers have 9 to 12 digits after the 0, and 62 is the country code.
+  const indonesia = { defaultCountryCode: '62', nationalNumberLength: [9, 10, 11, 12] };
+  for (const input of ['62812345678', '620812345678']) {
+    assert.throws(() => normalizePhone(input, indonesia), /national, or start with country code 62: write it with \+/, input);
+  }
+  assert.equal(normalizePhone('81234567890', indonesia), '6281234567890');
+  assert.equal(normalizePhone('6281234567890', indonesia), '6281234567890'); // 13 digits: only the second reading fits
+  assert.equal(normalizePhone('0812345678', indonesia), '62812345678');
+  assert.equal(normalizePhone('+62812345678', indonesia), '62812345678');
+});
+
 test('normalizePhone: without nationalNumberLength, a national number read as an impossible international one is refused', () => {
   // 550123456 would be Brazil (55) and then 0123456, and no Brazilian number starts with 0.
   assert.throws(() => normalizePhone('550123456', { defaultCountryCode: '213' }), (err: unknown) => {

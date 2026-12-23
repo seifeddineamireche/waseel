@@ -199,7 +199,7 @@ await client.markAsRead(incomingMessageId, { typingIndicator: true });
   - `sendContactRequest`, which asks a user with a username for their phone number. The answer is an incoming message of type `contacts`, with a card whose `origin` is `contact_request`;
   - `sendContacts`: only `formattedName` is required. A phone with its `waId` gets a button to write to that contact, and one without it a button to invite them to WhatsApp;
   - `sendReaction`, and `markAsRead`, which returns nothing. Meta then marks the earlier messages of the chat as read too, except in a group.
-- Every send returns `{ messageId, waId, raw }`, and for some templates `messageStatus`, which says whether Meta holds the message back to judge a new template. Match `messageId` with the `id` in `events.statuses` to follow the delivery.
+- Every send returns `{ messageId, waId, raw }`, and for some templates `messageStatus`, which says whether Meta holds the message back to judge a new template or a large campaign first. Match `messageId` with the `id` in `events.statuses` to follow the delivery.
 - Pass `replyTo` with a message id to send a message as a reply: in the third argument of `sendText` and `sendTemplate`, and in the input object of the others. WhatsApp does not show the quoted message above a template, and a reaction cannot be a reply.
 - Pass `callbackData` in the same place to attach a text of yours, such as an order number. Every status of the message brings it back as `callbackData`. It can have up to 512 characters. A status can arrive before the send has given you the `messageId`, so if you store statuses, save a key of your own first and send it as `callbackData`.
 - Pass `identityKeyHash` in the same place when only the person you know may get the message, such as a bank statement. It needs Meta's [identity change check](https://developers.facebook.com/documentation/business-messaging/whatsapp/business-phone-numbers/phone-numbers#identity-change-check), which you turn on for your number. Incoming messages and statuses then have an `identityKeyHash` to store. If the user has changed identity since, Meta does not deliver the message, and a `failed` status brings the error code `137000`. Check in another way who has the number now, before you write to it again.
@@ -280,6 +280,8 @@ These functions do the work:
 
 Meta only allows free-form (non-template) messages within 24 hours of the customer's last message or call to you. Outside that window you must send an approved message template with `sendTemplate()`. Templates are created and approved in Meta's WhatsApp Manager, not by waseel, but waseel can [read them](#reading-your-templates). See Meta's [messages documentation](https://developers.facebook.com/documentation/business-messaging/whatsapp/messages/send-messages#customer-service-windows).
 
+Meta charges for messages inside the window as well. Each phone number has [1,000 free ones a month](https://developers.facebook.com/documentation/business-messaging/whatsapp/pricing#free-tier-of-monthly-service-messages), not counting templates. After those, Meta does not deliver them unless the Messaging account has a payment method, so add one before your bot gets busy.
+
 `isWithinServiceWindow(lastUserMessageAt, now?)` and `serviceWindowEndsAt(lastUserMessageAt)` do the date arithmetic. They take a `Date` such as `message.timestamp`, epoch milliseconds, an ISO string that ends in `Z` or an offset (without one it is read in your server's time zone), or a webhook timestamp string (epoch seconds). waseel does not enforce the window when sending. Meta reports a message outside it with code `131047`, either at once as a `WhatsAppApiError` or later as a `failed` status in your webhook.
 
 ### Reading your templates
@@ -336,6 +338,7 @@ For a message that Meta could not deliver in time, [no status may come at all](h
 
 - Not yet tested against a live WhatsApp Business account. The requests and webhook checks follow Meta's public documentation, and the tests use mock responses and payloads shaped like the documented examples. Expect differences until someone runs it against a real account, and please report them.
 - No sending to groups, no creating or changing of templates, no Flows, no catalog or commerce messages.
+- Marketing templates, such as offers and coupons, have an end date here. waseel uses the Cloud API, and Meta [stops marketing messages on it](https://developers.facebook.com/documentation/business-messaging/whatsapp/marketing-messages/overview) on October 13, 2027. A Messaging account created on or after April 13, 2027 cannot send them there at all. Both then need Meta's Marketing Messages API, which waseel does not support. Utility and authentication templates, and all other messages, are not affected.
 - The Graph API version is a default that you can override. Meta retires old versions over time.
 - Not on npm yet.
 

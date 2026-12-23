@@ -201,7 +201,7 @@ await client.markAsRead(incomingMessageId, { typingIndicator: true });
   - رقم الهاتف: `sendContactRequest` تطلب رقم الهاتف من المستخدم الذي له اسم مستخدم. والجواب رسالة واردة من نوع `contacts`، فيها بطاقة حقلها `origin` يساوي `contact_request`؛
   - جهات الاتصال: `sendContacts`، والمطلوب فيها `formattedName` فقط. الهاتف الذي معه `waId` يظهر معه زر لمراسلة صاحبه، والذي ليس معه يظهر معه زر لدعوته إلى WhatsApp؛
   - التفاعل والقراءة: `sendReaction`، و`markAsRead` التي لا ترجع شيئًا. وتعلّم Meta عندها الرسائل السابقة في المحادثة مقروءة أيضًا، إلا في المجموعات.
-- كل إرسال يرجع <code dir="ltr">{ messageId, waId, raw }</code>، ومع بعض القوالب `messageStatus` أيضًا، وهي تخبرك إن كانت Meta قد أخّرت الرسالة لتقيّم قالبًا جديدًا. قارن `messageId` مع `id` في `events.statuses` لتتابع التوصيل.
+- كل إرسال يرجع <code dir="ltr">{ messageId, waId, raw }</code>، ومع بعض القوالب `messageStatus` أيضًا، وهي تخبرك إن كانت Meta قد أخّرت الرسالة لتقيّم أولًا قالبًا جديدًا أو حملة كبيرة. قارن `messageId` مع `id` في `events.statuses` لتتابع التوصيل.
 - للرد على رسالة مرّر معرّفها في `replyTo`: في الوسيط الثالث لـ `sendText` و`sendTemplate`، وداخل كائن المدخلات في البقية. ولا يُظهر WhatsApp الرسالة المقتبسة فوق القالب، ولا يمكن أن يكون التفاعل ردًا.
 - لإرفاق نص خاص بك، مثل رقم الطلب، مرّر `callbackData` في المكان نفسه. وتعيده كل حالة من حالات الرسالة في `callbackData`. وأقصاه 512 حرفًا. وقد تصل حالة قبل أن يعطيك الإرسال `messageId`، فإذا كنت تخزّن الحالات فاحفظ مفتاحًا خاصًا بك أولًا وأرسله في `callbackData`.
 - لرسالة لا يجوز أن يستلمها إلا الشخص الذي تعرفه، مثل كشف حساب، مرّر `identityKeyHash` في المكان نفسه. ويحتاج هذا إلى [فحص تغيّر الهوية](https://developers.facebook.com/documentation/business-messaging/whatsapp/business-phone-numbers/phone-numbers#identity-change-check) عند Meta، وأنت تفعّله لرقمك. وبعدها تأتي مع الرسائل الواردة والحالات قيمة `identityKeyHash` لتخزّنها. فإذا تغيّرت هوية المستخدم بعد ذلك لم توصل Meta الرسالة، ووصلت حالة `failed` برمز الخطأ `137000`. وتحقّق عندها بطريقة أخرى ممن صار الرقم عنده، قبل أن ترسل إليه من جديد.
@@ -282,6 +282,8 @@ if (message.type === 'image') {
 
 لا تسمح Meta بالرسائل الحرة (غير القوالب) إلا خلال 24 ساعة من آخر رسالة أو مكالمة من الزبون إليك. وخارج هذه النافذة يجب أن ترسل قالبًا معتمدًا بـ <code dir="ltr">sendTemplate()</code>. تُنشأ القوالب وتُعتمد في WhatsApp Manager عند Meta وليس بهذه المكتبة، لكن المكتبة تستطيع [قراءتها](#قراءة-قوالبك). انظر [وثائق الرسائل](https://developers.facebook.com/documentation/business-messaging/whatsapp/messages/send-messages#customer-service-windows) عند Meta.
 
+تأخذ Meta ثمنًا على الرسائل داخل النافذة أيضًا. لكل رقم هاتف [1,000 رسالة مجانية في الشهر](https://developers.facebook.com/documentation/business-messaging/whatsapp/pricing#free-tier-of-monthly-service-messages)، ولا تُحسب فيها القوالب. وبعدها لا توصل Meta هذه الرسائل إلا إذا كانت في حساب المراسلة طريقة دفع، فأضفها قبل أن يكثر عمل البوت.
+
 تحسب <code dir="ltr">isWithinServiceWindow(lastUserMessageAt, now?)</code> و<code dir="ltr">serviceWindowEndsAt(lastUserMessageAt)</code> التواريخ. وتأخذان `Date` مثل `message.timestamp`، أو ميلي ثانية منذ 1970، أو نص ISO ينتهي بـ `Z` أو بفرق توقيت (وبدونه يُقرأ بتوقيت خادمك)، أو نص `timestamp` كما يأتي في الـ webhook (ثوانٍ منذ 1970). ولا تفرض المكتبة النافذة عند الإرسال. تبلّغ Meta عن رسالة خارجها برمز الخطأ `131047`، إما فورًا في `WhatsAppApiError` أو لاحقًا في حالة `failed` تصلك في الـ webhook.
 
 ### قراءة قوالبك
@@ -342,6 +344,7 @@ for await (const { name, language, status } of client.listTemplates({ messagingA
 
 - لم تُجرَّب المكتبة بعد على حساب WhatsApp Business حقيقي. تتبع الطلبات وفحوص الـ webhook وثائق Meta العامة، وتستعمل الاختبارات أجوبة وهمية ومحتويات على شكل الأمثلة الموثقة. فتوقّع اختلافات إلى أن يشغّلها أحد على حساب حقيقي، ونرجو الإبلاغ عنها.
 - لا إرسال إلى المجموعات، ولا إنشاء قوالب أو تعديلها، ولا Flows، ولا رسائل كتالوج أو تجارة.
+- القوالب التسويقية، مثل العروض والقسائم، لها هنا تاريخ نهاية. فالمكتبة تستعمل Cloud API، و[توقف Meta الرسائل التسويقية فيها](https://developers.facebook.com/documentation/business-messaging/whatsapp/marketing-messages/overview) يوم 13 أكتوبر 2027. وحساب المراسلة الذي يُنشأ يوم 13 أبريل 2027 أو بعده لا يستطيع إرسالها منها أصلًا. وتحتاج الحالتان بعدها إلى Marketing Messages API من Meta، ولا تدعمها هذه المكتبة. ولا يشمل هذا قوالب الخدمة (utility) والمصادقة (authentication) ولا بقية الرسائل.
 - إصدار Graph API قيمة افتراضية يمكنك تغييرها. وتوقف Meta الإصدارات القديمة مع الوقت.
 - ليست على npm بعد.
 

@@ -139,9 +139,11 @@ export interface SendResult {
   userId?: string;
   /**
    * `messages[0].message_status`, only there for some templates. `accepted`: being processed.
-   * `held_for_quality_assessment`: held back while Meta collects feedback on a new template, then sent,
-   * or dropped with a `failed` status (code 132015). `paused`: the delivery is paused.
+   * `held_for_quality_assessment`: held back while Meta collects feedback on a new template or on a large
+   * campaign, then sent, or dropped with a `failed` status (code 132015, or 135000 for a campaign).
+   * `paused`: the delivery is paused.
    * https://developers.facebook.com/documentation/business-messaging/whatsapp/templates/template-pacing
+   * https://developers.facebook.com/documentation/business-messaging/whatsapp/templates/portfolio-pacing
    */
   messageStatus?: 'accepted' | 'held_for_quality_assessment' | 'paused' | (string & {});
   /** The parsed response body. */
@@ -525,6 +527,9 @@ export class WhatsAppClient {
    * link button yourself, for example with encodeURIComponent(), but not a one-time password:
    * https://developers.facebook.com/documentation/business-messaging/whatsapp/templates/components
    * With `replyTo`, WhatsApp does not show the quoted message above a template.
+   *
+   * Marketing templates stop working on the Cloud API, which this uses, on October 13, 2027:
+   * https://developers.facebook.com/documentation/business-messaging/whatsapp/marketing-messages/overview
    */
   async sendTemplate(to: string, template: TemplateMessage, opts: SendOptions = {}): Promise<SendResult> {
     const issues: string[] = [];

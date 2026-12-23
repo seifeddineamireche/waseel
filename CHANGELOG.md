@@ -19,4 +19,4 @@ First release. Not published to npm yet, and not yet tested against a live Whats
 - Zero runtime dependencies. Requests are never redirected, so the access token is sent only to the Graph API host (or the `baseUrl` you set) and, for downloads, to Meta's media host or one you list in `mediaHosts`.
 - A complete bot in Arabic in `examples/bot.js`: it shows a menu, takes an order and asks where to deliver it.
 - Documentation in English and in Arabic (`README.ar.md`).
-- Not included: creating or changing templates, Flows, catalog and commerce.
+- Not included: creating or changing templates, the Marketing Messages API, Flows, catalog and commerce.

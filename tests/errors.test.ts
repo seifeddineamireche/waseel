@@ -33,6 +33,13 @@ test('a class that extends an error has its own name', () => {
   assert.equal(err.name, 'QuotaError');
   assert.equal(String(err), 'QuotaError: slow down');
   assert.ok(err instanceof WhatsAppApiError);
+
+  class OrderError extends MessageInputError {
+    override get name(): string {
+      return 'order error';
+    }
+  }
+  assert.equal(String(new OrderError(['no items'])), 'order error: Invalid message: no items');
 });
 
 test('WaseelError: keeps the cause', () => {

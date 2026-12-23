@@ -1,7 +1,8 @@
 export class WaseelError extends Error {
   constructor(message: string, options?: { cause?: unknown }) {
     super(message, options);
-    this.name = NAMES.get(new.target) ?? new.target.name;
+    // A class of yours can have a `name` of its own, also as a getter, which an assignment would trip over.
+    if (this.name === 'Error') this.name = NAMES.get(new.target) ?? new.target.name;
   }
 }
 

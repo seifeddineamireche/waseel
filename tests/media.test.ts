@@ -1,5 +1,9 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { openAsBlob } from 'node:fs';
+import { mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { inspect } from 'node:util';
 import { WhatsAppClient, type WhatsAppClientOptions } from '../src/client.js';
 import { ConfigurationError, MessageInputError, WhatsAppApiError } from '../src/errors.js';
@@ -43,6 +47,12 @@ function setup(answers: (() => Response | Promise<Response>)[], extra: Partial<W
 
 const urls = (calls: Call[]): string[] => calls.map((call) => call.url);
 
+/** The form of an upload, read from the bytes that were sent. */
+function sentForm({ init, headers }: Call): Promise<FormData> {
+  assert.ok(init.body instanceof Uint8Array, 'any implementation of fetch takes bytes');
+  return new Response(init.body, { headers: { 'Content-Type': headers['Content-Type']! } }).formData();
+}
+
 /** A Blob that says it has this size, so that a test does not need 100 MB. */
 function sized(size: number): Blob {
   return Object.defineProperty(new Blob(['x']), 'size', { value: size });
@@ -57,9 +67,9 @@ test('uploadMedia: exact request, as in the documented example, and the id', asy
   assert.equal(call.url, `${BASE}/${PHONE_ID}/media`);
   assert.equal(call.method, 'POST');
   assert.equal(call.headers.Authorization, `Bearer ${TOKEN}`);
-  assert.equal(call.headers['Content-Type'], undefined, 'fetch adds it, with the boundary of the form');
+  assert.match(call.headers['Content-Type']!, /^multipart\/form-data; boundary=/);
   assert.equal(call.init.redirect, 'manual');
-  const form = call.init.body as FormData;
+  const form = await sentForm(call);
   assert.deepEqual([...form.keys()], ['messaging_product', 'type', 'file']);
   assert.equal(form.get('messaging_product'), 'whatsapp');
   assert.equal(form.get('type'), 'application/pdf');
@@ -75,9 +85,45 @@ test('uploadMedia: takes bytes of any kind, and only the part that a view covers
   for (const data of inputs) {
     const { client, calls } = setup([() => json({ id: MEDIA_ID })]);
     await client.uploadMedia({ data, mimeType: 'image/png', filename: 'a.png' });
-    const sent = (calls[0]!.init.body as FormData).get('file') as File;
+    const sent = (await sentForm(calls[0]!)).get('file') as File;
     assert.deepEqual([...new Uint8Array(await sent.arrayBuffer())], [1, 2, 3]);
     assert.equal(sent.type, 'image/png');
+  }
+});
+
+test('uploadMedia: sends every type that Meta supports as it is given', async () => {
+  // https://developers.facebook.com/documentation/business-messaging/whatsapp/business-phone-numbers/media#supported-media-types
+  const office = 'application/vnd.openxmlformats-officedocument';
+  const types = [
+    ...['audio/aac', 'audio/amr', 'audio/mpeg', 'audio/mp4', 'audio/ogg; codecs=opus'],
+    ...['text/plain', 'application/pdf', 'application/msword', 'application/vnd.ms-excel', 'application/vnd.ms-powerpoint'],
+    ...[`${office}.wordprocessingml.document`, `${office}.spreadsheetml.sheet`, `${office}.presentationml.presentation`],
+    ...['image/jpeg', 'image/png', 'image/webp', 'video/3gpp', 'video/mp4']
+  ];
+  const { client, calls } = setup(types.map(() => () => json({ id: MEDIA_ID })));
+  for (const mimeType of types) await client.uploadMedia({ data: Buffer.from('x'), mimeType, filename: 'f' });
+  for (const [i, mimeType] of types.entries()) {
+    const form = await sentForm(calls[i]!);
+    assert.deepEqual([form.get('type'), (form.get('file') as File).type], [mimeType, mimeType]);
+  }
+});
+
+test('uploadMedia: a Blob of a file that was removed is a problem of the input', async () => {
+  const folder = await mkdtemp(join(tmpdir(), 'waseel-'));
+  try {
+    const path = join(folder, 'photo.jpg');
+    await writeFile(path, 'photo');
+    const data = await openAsBlob(path);
+    await rm(path);
+    const { client, calls } = setup([]);
+    await assert.rejects(client.uploadMedia({ data, mimeType: 'image/jpeg', filename: 'photo.jpg' }), (err: unknown) => {
+      assert.ok(err instanceof MessageInputError, String(err));
+      assert.match(err.issues.join(), /^data could not be read: ./);
+      return true;
+    });
+    assert.equal(calls.length, 0);
+  } finally {
+    await rm(folder, { recursive: true, force: true });
   }
 });
 
@@ -100,6 +146,13 @@ test('uploadMedia: a file over the documented size of its kind is refused before
     });
     assert.equal(calls.length, 1);
   }
+  const { client } = setup([() => json({ id: MEDIA_ID })]);
+  const image = { mimeType: 'image/jpeg', filename: 'f' };
+  const large = new Uint8Array(5 * MB + 1);
+  for (const data of [large, Buffer.from(large.buffer), large.buffer]) {
+    await assert.rejects(client.uploadMedia({ data, ...image }), /the maximum for image\/jpeg is 5 MB/);
+  }
+  await client.uploadMedia({ data: large.subarray(0, 10), ...image }); // only the part that is sent counts
 });
 
 test('uploadMedia: every problem of the input is named at once', async () => {
@@ -166,13 +219,16 @@ test('downloadMedia: by id it asks for the address first, and sends the token to
 test('downloadMedia: an incoming message is downloaded from its own address, or from a new one when that has expired', async () => {
   const message = { mediaId: MEDIA_ID, url: FILE };
   const direct = setup([() => file('abc')]);
-  assert.equal(Buffer.from((await direct.client.downloadMedia(message)).data).toString(), 'abc');
+  const { data } = await direct.client.downloadMedia(message);
+  const buffer: ArrayBuffer = data.buffer; // by its type, never a SharedArrayBuffer, which Blob and fetch refuse
+  assert.equal(Buffer.from(buffer).toString(), 'abc');
   assert.deepEqual(urls(direct.calls), [FILE]);
 
   const renewed = `${FILE}&new=1`;
   const expired = setup([() => new Response('gone', { status: 404 }), () => json({ url: renewed }), () => file('abc')]);
   assert.equal(Buffer.from((await expired.client.downloadMedia(message)).data).toString(), 'abc');
   assert.deepEqual(urls(expired.calls), [FILE, LOOKUP, renewed]);
+  for (const call of expired.calls) assert.equal(call.headers.Authorization, `Bearer ${TOKEN}`);
 
   const deleted = setup([() => json({}, 404), () => json({ url: renewed }), () => json({ error: { message: 'Not found' } }, 404)]);
   await assert.rejects(deleted.client.downloadMedia(message), { name: 'WhatsAppApiError', status: 404, message: 'Not found' });
@@ -183,8 +239,36 @@ test('downloadMedia: an incoming message is downloaded from its own address, or 
   assert.deepEqual(urls(noAddress.calls), [LOOKUP, FILE]);
 });
 
+test('downloadMedia: a message to another of your numbers is looked up with that number', async () => {
+  const cases: [phoneNumberId: string | undefined, asked: string][] = [
+    ['555', '555'],
+    ['', PHONE_ID], // what the message has when the webhook does not name the number
+    [undefined, PHONE_ID]
+  ];
+  for (const [phoneNumberId, asked] of cases) {
+    const { client, calls } = setup([() => json({}, 404), () => json({ url: FILE }), () => file('abc')]);
+    await client.downloadMedia({ mediaId: MEDIA_ID, url: FILE, phoneNumberId });
+    assert.equal(calls[1]!.url, `${BASE}/${MEDIA_ID}?phone_number_id=${asked}`);
+  }
+});
+
+test('downloadMedia: every problem of the input is named at once', async () => {
+  const { client, calls } = setup([]);
+  const media = { mediaId: '../x', phoneNumberId: '+213550123456' };
+  await assert.rejects(client.downloadMedia(media, { maxBytes: 0 }), (err: unknown) => {
+    assert.ok(err instanceof MessageInputError);
+    assert.deepEqual(err.issues, [
+      'mediaId must be the id of the media: letters, digits, - and _ only',
+      'phoneNumberId must be a string of digits',
+      'maxBytes must be a whole number from 1'
+    ]);
+    return true;
+  });
+  assert.equal(calls.length, 0);
+});
+
 test('downloadMedia: any other refusal is thrown at once, without the token', async () => {
-  for (const status of [400, 401, 403, 500]) {
+  for (const status of [400, 401, 403, 429, 500, 503]) {
     const { client, calls } = setup([() => json({ error: { message: `Bad token ${TOKEN}`, code: 190 } }, status)]);
     await assert.rejects(client.downloadMedia({ mediaId: MEDIA_ID, url: FILE }), (err: unknown) => {
       assert.ok(err instanceof WhatsAppApiError);
@@ -194,6 +278,29 @@ test('downloadMedia: any other refusal is thrown at once, without the token', as
     });
     assert.equal(calls.length, 1);
   }
+});
+
+test('downloadMedia: a failed connection does not lead to a new address, and a failed lookup is reported', async () => {
+  const message = { mediaId: MEDIA_ID, url: FILE };
+  const offline = setup([() => Promise.reject(new TypeError('fetch failed'))]);
+  await assert.rejects(offline.client.downloadMedia(message), { status: 0, message: 'request failed: fetch failed' });
+  assert.equal(offline.calls.length, 1);
+
+  const forgotten = setup([() => json({}, 404), () => json({ error: { message: 'Media expired', code: 100 } }, 400)]);
+  await assert.rejects(forgotten.client.downloadMedia(message), { status: 400, code: 100, message: 'Media expired' });
+  assert.equal(forgotten.calls.length, 2);
+});
+
+test('downloadMedia: a connection that breaks in the middle of the file is an error', async () => {
+  const broken = new ReadableStream({
+    start: (controller) => controller.enqueue(new Uint8Array(5)),
+    pull: (controller) => controller.error(new TypeError('terminated'))
+  });
+  await assert.rejects(setup([() => new Response(broken)]).client.downloadMedia({ mediaId: MEDIA_ID, url: FILE }), {
+    name: 'WhatsAppApiError',
+    status: 0,
+    message: 'request failed: terminated'
+  });
 });
 
 test('downloadMedia: the access token goes to no other host', async () => {
@@ -226,17 +333,26 @@ test('downloadMedia: the access token goes to no other host', async () => {
     return true;
   });
   await assert.rejects(setup([]).client.downloadMedia({ mediaId: MEDIA_ID, url: 'x' }), MessageInputError);
+
+  // curl, which a custom fetch may call, would read the host of the first form as evil.example.
+  const odd = setup([() => file('abc')]);
+  await odd.client.downloadMedia({ mediaId: MEDIA_ID, url: 'https://lookaside.fbsbx.com\\@evil.example/file' });
+  assert.deepEqual(urls(odd.calls), ['https://lookaside.fbsbx.com/@evil.example/file']);
 });
 
 test('downloadMedia: hosts in mediaHosts, and the one of baseUrl, are allowed', async () => {
-  const own = setup([() => file('abc')], { baseUrl: 'http://127.0.0.1:4000/graph' });
-  await own.client.downloadMedia({ mediaId: MEDIA_ID, url: 'http://127.0.0.1:4000/file' });
-  const extra = setup([() => file('a'), () => file('b')], { mediaHosts: ['Media.example.com', 'cdn.example.com:8443'] });
-  await extra.client.downloadMedia({ mediaId: MEDIA_ID, url: 'https://media.example.com/file' });
-  await extra.client.downloadMedia({ mediaId: MEDIA_ID, url: 'https://cdn.example.com:8443/file' });
-  await assert.rejects(extra.client.downloadMedia({ mediaId: MEDIA_ID, url: 'https://sub.media.example.com/file' }), ConfigurationError);
-  assert.equal(extra.calls.length, 2);
-  for (const mediaHosts of ['media.example.com', ['https://media.example.com'], ['media.example.com/path'], ['*.example.com/'], [''], [7], [null]]) {
+  const own = setup([() => file('abc'), () => file('abc')], { baseUrl: 'http://127.0.0.1:4000/graph' });
+  for (const url of ['http://127.0.0.1:4000/file', FILE]) await own.client.downloadMedia({ mediaId: MEDIA_ID, url });
+  const hosts = { mediaHosts: ['Media.example.com', 'cdn.example.com:8443'] };
+  const extra = setup([() => file('a'), () => file('b'), () => file('c')], hosts);
+  for (const url of ['https://media.example.com/file', 'https://cdn.example.com:8443/file', FILE]) {
+    await extra.client.downloadMedia({ mediaId: MEDIA_ID, url });
+  }
+  for (const url of ['https://sub.media.example.com/file', 'http://media.example.com/file']) {
+    await assert.rejects(extra.client.downloadMedia({ mediaId: MEDIA_ID, url }), ConfigurationError);
+  }
+  assert.equal(extra.calls.length, 3);
+  for (const mediaHosts of ['media.example.com', ['https://media.example.com'], ['media.example.com/path'], ['*.example.com'], ['*'], [''], [7], [null]]) {
     assert.throws(() => setup([], { mediaHosts: mediaHosts as string[] }), /mediaHosts must be a list of host names/, JSON.stringify(mediaHosts));
     assert.throws(() => setup([], { mediaHosts: mediaHosts as string[] }), ConfigurationError);
   }
@@ -253,6 +369,7 @@ test('downloadMedia: a file larger than maxBytes is refused while it arrives', a
   let cancelled = false;
   const endless = new ReadableStream({
     pull(controller) {
+      if (sent > 100_000) return controller.close(); // so that a missing limit fails this test, and does not hang it
       sent += 1000;
       controller.enqueue(new Uint8Array(1000));
     },
@@ -272,6 +389,8 @@ test('downloadMedia: a file larger than maxBytes is refused while it arrives', a
   const exact = setup([() => file([1, 2, 3]), () => file([1, 2, 3])]);
   assert.equal((await exact.client.downloadMedia({ mediaId: MEDIA_ID, url: FILE }, { maxBytes: 3 })).data.byteLength, 3);
   await assert.rejects(exact.client.downloadMedia({ mediaId: MEDIA_ID, url: FILE }, { maxBytes: 2 }), /larger than 2 bytes/);
+  const looked = setup([() => json({ url: FILE }), () => file([1, 2, 3])]);
+  await assert.rejects(looked.client.downloadMedia(MEDIA_ID, { maxBytes: 2 }), /larger than 2 bytes/);
   for (const maxBytes of [0, -1, 1.5, Number.NaN, Number.POSITIVE_INFINITY, '9' as unknown as number]) {
     await assert.rejects(setup([]).client.downloadMedia(MEDIA_ID, { maxBytes }), /maxBytes must be a whole number from 1/);
   }
@@ -302,9 +421,12 @@ test('downloadMedia: an answer without a body or a type is an empty file', async
 });
 
 test('uploadMedia and downloadMedia: timeoutMs replaces the timeout of the client', async () => {
-  const slow = (answer: () => Response) => (): Promise<Response> => new Promise((resolve) => setTimeout(() => resolve(answer()), 60));
+  const answers = (url: string): Response => {
+    if (url.endsWith('/media')) return json({ id: MEDIA_ID });
+    return url === LOOKUP ? json({ url: FILE }) : file('abc');
+  };
   const aborting = (async (url: string | URL | Request, init?: RequestInit) => {
-    const answer = slow(() => (String(url).endsWith('/media') ? json({ id: MEDIA_ID }) : file('abc')))();
+    const answer = new Promise<Response>((resolve) => setTimeout(() => resolve(answers(String(url))), 60));
     return Promise.race([answer, new Promise<never>((_, reject) => init?.signal?.addEventListener('abort', () => reject(init.signal?.reason)))]);
   }) as typeof fetch;
   const client = new WhatsAppClient({ accessToken: TOKEN, phoneNumberId: PHONE_ID, fetch: aborting, timeoutMs: 10 });
@@ -314,6 +436,7 @@ test('uploadMedia and downloadMedia: timeoutMs replaces the timeout of the clien
   await assert.rejects(client.downloadMedia(media), /timed out after 10 ms/);
   assert.equal((await client.uploadMedia(input, { timeoutMs: 5000 })).id, MEDIA_ID);
   assert.equal((await client.downloadMedia(media, { timeoutMs: 5000 })).data.byteLength, 3);
+  assert.equal((await client.downloadMedia(MEDIA_ID, { timeoutMs: 5000 })).data.byteLength, 3, 'the lookup and the file');
   await assert.rejects(client.downloadMedia(media, { timeoutMs: 0 }), ConfigurationError);
 });
 

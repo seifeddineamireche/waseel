@@ -178,12 +178,22 @@ test('requestJson: the token is sent as a bearer token and kept out of the answe
   assert.equal((quoted.calls[0]?.init.headers as Record<string, string>)['Authorization'], `Bearer ${token}`);
   assert.deepEqual(res.body, { error: { message: 'Malformed access token [access token]', code: 190 } });
   assert.ok(!res.text.includes(token));
+  // JSON may escape a character of the token. PHP writes "/" as "\/".
+  const slashed = mockFetch(() => new Response('{"error":{"message":"Malformed access token EAAJB\\/1x2y3","code":190}}', { status: 401 }));
+  assert.deepEqual((await requestJson({ ...request, token: 'EAAJB/1x2y3' }, slashed.options)).body, res.body);
   // A fetch wrapper may attach the whole request to its error, at any depth.
   const config = { headers: { Authorization: `Bearer ${token}` } };
+  const headers = new Headers(config.headers);
+  const unprintable = (): string => {
+    throw new Error('cannot be shown');
+  };
   for (const error of [
     new TypeError(`invalid header value "Bearer ${token}"`),
     Object.assign(new Error('failed'), { config }),
+    Object.assign(new Error('failed'), { headers }),
+    Object.assign(new Error('failed'), { cause: { request: new Request(URL_X, { headers }) } }),
     Object.assign(new Error('failed'), { config, [inspect.custom]: () => 'failed' }),
+    Object.assign(new Error('failed'), { config, [inspect.custom]: unprintable }),
     new Error('failed', { cause: Object.assign(new Error('inner'), { config }) })
   ]) {
     const { options } = mockFetch(() => {
@@ -194,6 +204,7 @@ test('requestJson: the token is sent as a bearer token and kept out of the answe
       assert.equal(err.status, 0);
       assert.match(err.message, /details withheld because they contained the access token/);
       assert.ok(!inspect(err, { depth: 20, showHidden: true, customInspect: false }).includes(token));
+      assert.ok(!inspect(err, { depth: 20 }).includes(token));
       return true;
     });
   }
@@ -206,68 +217,49 @@ test('requestJson: the token is sent as a bearer token and kept out of the answe
   await assert.rejects(requestJson({ ...request, token: 't' }, failing.options), /request failed: fetch failed/);
 });
 
+/** An answer that never comes: it fails when the request is aborted. If that does not happen, the test fails and does not hang. */
+function untilAborted(init: RequestInit | undefined): Promise<never> {
+  return new Promise((_resolve, reject) => {
+    // It also keeps the process alive, which the timer of AbortSignal.timeout() does not.
+    const lost = setTimeout(() => reject(new Error('the request was not aborted')), 5000);
+    init?.signal?.addEventListener('abort', () => {
+      clearTimeout(lost);
+      reject(init.signal?.reason);
+    });
+  });
+}
+
 test('requestJson: a timeout is still named when the error quotes the token', async () => {
   const token = 'EAAJB1x2y3z4';
   const fetchImpl = ((_url: string | URL | Request, init?: RequestInit) =>
-    new Promise<Response>((_resolve, reject) => {
-      init?.signal?.addEventListener('abort', () => reject(Object.assign(new Error('aborted'), { headers: init.headers })));
+    untilAborted(init).catch((err: Error) => {
+      throw Object.assign(new Error(err.message), { headers: init?.headers });
     })) as typeof fetch;
-  const keepAlive = setInterval(() => {}, 1000);
-  try {
-    await assert.rejects(
-      requestJson({ method: 'GET', url: URL_X, headers: {}, token }, { fetch: fetchImpl, timeoutMs: 20 }),
-      (err: unknown) => {
-        assert.match(String(err), /timed out after 20 ms/);
-        assert.ok(!inspect(err, { depth: 20, showHidden: true }).includes(token));
-        return true;
-      }
-    );
-  } finally {
-    clearInterval(keepAlive);
-  }
+  await assert.rejects(
+    requestJson({ method: 'GET', url: URL_X, headers: {}, token }, { fetch: fetchImpl, timeoutMs: 20 }),
+    (err: unknown) => {
+      assert.match(String(err), /timed out after 20 ms/);
+      assert.ok(!inspect(err, { depth: 20, showHidden: true }).includes(token));
+      return true;
+    }
+  );
 });
 
 test('requestJson: a request that never answers is aborted by timeoutMs', async () => {
-  const fetchImpl = ((_url: string | URL | Request, init?: RequestInit) =>
-    new Promise<Response>((_resolve, reject) => {
-      const signal = init?.signal;
-      if (!signal) {
-        reject(new Error('no signal was passed to fetch'));
-        return;
-      }
-      signal.addEventListener('abort', () => reject(signal.reason));
-    })) as typeof fetch;
-  // AbortSignal.timeout() uses an unref'd timer, so nothing else would keep the process alive
-  // while this test waits. This interval does, and is cleared when the test ends.
-  const keepAlive = setInterval(() => {}, 1000);
-  try {
-    await assert.rejects(
-      requestJson({ method: 'GET', url: URL_X, headers: {} }, { fetch: fetchImpl, timeoutMs: 20 }),
-      (err: unknown) => err instanceof WhatsAppApiError && err.status === 0 && /timed out after 20 ms/.test(err.message)
-    );
-  } finally {
-    clearInterval(keepAlive);
-  }
+  const fetchImpl = ((_url: string | URL | Request, init?: RequestInit) => untilAborted(init)) as typeof fetch;
+  await assert.rejects(
+    requestJson({ method: 'GET', url: URL_X, headers: {} }, { fetch: fetchImpl, timeoutMs: 20 }),
+    (err: unknown) => err instanceof WhatsAppApiError && err.status === 0 && /timed out after 20 ms/.test(err.message)
+  );
 });
 
 test('requestJson: a timeout while the body is read becomes WhatsAppApiError status 0', async () => {
   const fetchImpl = (async (_url: string | URL | Request, init?: RequestInit) =>
-    ({
-      status: 200,
-      text: () =>
-        new Promise<string>((_resolve, reject) => {
-          init?.signal?.addEventListener('abort', () => reject(init.signal?.reason));
-        })
-    }) as unknown as Response) as typeof fetch;
-  const keepAlive = setInterval(() => {}, 1000);
-  try {
-    await assert.rejects(
-      requestJson({ method: 'GET', url: URL_X, headers: {} }, { fetch: fetchImpl, timeoutMs: 50 }),
-      (err: unknown) => err instanceof WhatsAppApiError && err.status === 0 && /timed out after 50 ms/.test(err.message)
-    );
-  } finally {
-    clearInterval(keepAlive);
-  }
+    ({ status: 200, text: () => untilAborted(init) }) as unknown as Response) as typeof fetch;
+  await assert.rejects(
+    requestJson({ method: 'GET', url: URL_X, headers: {} }, { fetch: fetchImpl, timeoutMs: 50 }),
+    (err: unknown) => err instanceof WhatsAppApiError && err.status === 0 && /timed out after 50 ms/.test(err.message)
+  );
 });
 
 test('requestJson: any other error while the body is read becomes status 0', async () => {

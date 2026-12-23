@@ -218,7 +218,8 @@ if (message.type === 'image') {
 }
 ```
 
-- `downloadMedia` takes an incoming image, video, audio, document or sticker message, or a media id. Meta keeps incoming files for 7 days. The address in a message works for 5 minutes, and after that waseel asks for a new one.
+- `downloadMedia` takes an incoming image, video, audio, document or sticker message, or the id of a file of the client's own number. Meta keeps incoming files for 7 days. The address in a message works for 5 minutes, and after that waseel asks for a new one.
+- If you turned on Meta's [No Storage](https://developers.facebook.com/documentation/business-messaging/whatsapp/no-storage) setting, Meta keeps uploads and incoming files for 1 hour only.
 - The file is held in memory. One larger than `maxBytes` is refused while it arrives. The default is 100 MB, the most that Meta lets a user send.
 - The type, the content and the `filename` of an incoming file are chosen by its sender. Never use `filename` as a path on your server.
 - The access token goes with every download, so waseel only contacts `lookaside.fbsbx.com`, the media host in Meta's documentation, and the host of your `baseUrl`. For a file anywhere else it throws a `ConfigurationError` that names the host. If you trust that host, list it in the client option `mediaHosts`.

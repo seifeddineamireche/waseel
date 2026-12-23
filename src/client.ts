@@ -12,7 +12,7 @@ import type { OutgoingContact } from './contacts.js';
 import { ConfigurationError, MessageInputError, WhatsAppApiError } from './errors.js';
 import { graphError, joinUrl, requestBytes, requestJson, resolveFetchOptions } from './http.js';
 import type { FetchOptions, JsonRequest, JsonResponse, ResolvedFetchOptions } from './http.js';
-import { DEFAULT_MAX_DOWNLOAD_BYTES, checkMediaId, checkMediaUrl, mediaOrigins, uploadForm } from './media.js';
+import { DEFAULT_MAX_DOWNLOAD_BYTES, checkMediaId, checkMediaUrl, mediaOrigins, uploadBody } from './media.js';
 import type {
   DownloadMediaOptions,
   DownloadedMedia,
@@ -437,6 +437,10 @@ export class WhatsAppClient {
     if (!/^[\x21-\x7E]+$/.test(options.accessToken.trim())) {
       throw new ConfigurationError('accessToken must be printable ASCII without spaces');
     }
+    // No bearer token has them (RFC 6750), and some tools that read an env file keep the quotes of a value.
+    if (/["'\\]/.test(options.accessToken)) {
+      throw new ConfigurationError('accessToken must not contain quotes or backslashes: check the variable or file it comes from');
+    }
     if (typeof options.phoneNumberId === 'number') throw new ConfigurationError('phoneNumberId must be a string');
     if (isBlank(options.phoneNumberId)) throw new ConfigurationError('phoneNumberId is required');
     // The id is placed in the URL path; digits only rules out "..", "/" and other path tricks.
@@ -766,8 +770,7 @@ export class WhatsAppClient {
    * https://developers.facebook.com/documentation/business-messaging/whatsapp/business-phone-numbers/media#upload-media
    */
   async uploadMedia(file: UploadMediaInput, opts: MediaTransferOptions = {}): Promise<UploadedMedia> {
-    const form = uploadForm(file);
-    const res = await this.#call('POST', `${this.phoneNumberId}/media`, { form }, opts);
+    const res = await this.#call('POST', `${this.phoneNumberId}/media`, { encoded: await uploadBody(file) }, opts);
     const id = asRecord(res.body)?.id;
     if (typeof id !== 'string' || id === '') throw incomplete(res, 'the API answered without the id of the media');
     return { id, raw: res.body };
@@ -779,7 +782,11 @@ export class WhatsAppClient {
    * https://developers.facebook.com/documentation/business-messaging/whatsapp/business-phone-numbers/media#get-media-url
    */
   async getMedia(mediaId: string): Promise<MediaInfo> {
-    const res = await this.#call('GET', this.#mediaPath(mediaId));
+    return this.#mediaInfo(mediaId);
+  }
+
+  async #mediaInfo(mediaId: string, phoneNumberId?: string, opts: MediaTransferOptions = {}): Promise<MediaInfo> {
+    const res = await this.#call('GET', this.#mediaPath(mediaId, phoneNumberId), {}, opts);
     const { url, mime_type: mimeType, sha256, file_size: fileSize } = asRecord(res.body) ?? {};
     if (typeof url !== 'string' || url === '') throw incomplete(res, 'the API answered without the url of the media');
     return {
@@ -795,8 +802,8 @@ export class WhatsAppClient {
 
   /**
    * Downloads a file that a user sent, or one you uploaded, into memory. Give it the incoming message, or
-   * a media id. The address in a message works for 5 minutes. After that this asks Meta for a new one,
-   * which it can do for 7 days.
+   * the id of media of this client's phone number. The address in a message works for 5 minutes. After
+   * that this asks Meta for a new one, which it can do for 7 days.
    *
    * The access token goes with the request, so only the hosts described at `mediaHosts` are contacted, and
    * no redirect is followed. The name, the type and the content come from the user: do not use `filename`
@@ -804,24 +811,26 @@ export class WhatsAppClient {
    * https://developers.facebook.com/documentation/business-messaging/whatsapp/business-phone-numbers/media#download-media
    */
   async downloadMedia(media: string | MediaSource, opts: DownloadMediaOptions = {}): Promise<DownloadedMedia> {
-    const source: MediaSource = typeof media === 'string' ? { mediaId: media } : fieldsOf(media);
-    const mediaId = checkMediaId(source.mediaId);
+    const { mediaId, url, phoneNumberId }: MediaSource = typeof media === 'string' ? { mediaId: media } : fieldsOf(media);
     const { maxBytes = DEFAULT_MAX_DOWNLOAD_BYTES } = fieldsOf(opts);
-    if (!Number.isSafeInteger(maxBytes) || maxBytes < 1) throw new MessageInputError(['maxBytes must be a whole number from 1']);
+    const issues: string[] = [];
+    checkMediaId(issues, mediaId);
+    // An incoming message has "" when the webhook did not name the number.
+    if (phoneNumberId !== undefined && phoneNumberId !== '') checkDigits(issues, 'phoneNumberId', phoneNumberId);
+    if (!Number.isSafeInteger(maxBytes) || maxBytes < 1) issues.push('maxBytes must be a whole number from 1');
+    fail(issues);
     const http = this.#httpFor(opts);
-    const download = (url: string): Promise<DownloadedMedia> => {
-      checkMediaUrl(url, this.#mediaOrigins);
-      return requestBytes(url, this.#token, maxBytes, http);
-    };
-    if (source.url !== undefined) {
+    const download = (address: string): Promise<DownloadedMedia> =>
+      requestBytes(checkMediaUrl(address, this.#mediaOrigins), this.#token, maxBytes, http);
+    if (url !== undefined) {
       try {
-        return await download(source.url);
+        return await download(url);
       } catch (err) {
         // Meta: on a 404 get a new URL, and download again.
         if (!(err instanceof WhatsAppApiError) || err.status !== 404) throw err;
       }
     }
-    return download((await this.getMedia(mediaId)).url);
+    return download((await this.#mediaInfo(mediaId, phoneNumberId, opts)).url);
   }
 
   /**
@@ -885,8 +894,11 @@ export class WhatsAppClient {
   }
 
   /** With `phone_number_id`, Meta refuses media that belongs to another phone number. */
-  #mediaPath(mediaId: string): string {
-    return `${checkMediaId(mediaId)}?phone_number_id=${this.phoneNumberId}`;
+  #mediaPath(mediaId: string, phoneNumberId = ''): string {
+    const issues: string[] = [];
+    checkMediaId(issues, mediaId);
+    fail(issues);
+    return `${mediaId}?phone_number_id=${phoneNumberId || this.phoneNumberId}`;
   }
 
   /**
@@ -945,7 +957,7 @@ export class WhatsAppClient {
   async #call(
     method: JsonRequest['method'],
     path: string,
-    content: Pick<JsonRequest, 'body' | 'form' | 'maxRetries'> = {},
+    content: Pick<JsonRequest, 'body' | 'encoded' | 'maxRetries'> = {},
     opts: MediaTransferOptions = {}
   ): Promise<JsonResponse> {
     const url = joinUrl(this.baseUrl, `${this.apiVersion}/${path}`);

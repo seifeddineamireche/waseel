@@ -12,10 +12,19 @@ export interface JsonRequest {
   token?: string;
   /** Serialized with JSON.stringify. */
   body?: unknown;
-  /** Sent in place of `body`, as multipart/form-data. */
-  form?: FormData;
+  /** Sent in place of `body`. */
+  encoded?: EncodedBody;
   /** How many times to send it again when Meta refuses it for its speed. Default 0. */
   maxRetries?: number;
+}
+
+/** Bytes that Blob and fetch take. This is Uint8Array<ArrayBuffer>, which TypeScript has only since 5.7. */
+export type Bytes = Uint8Array & { buffer: ArrayBuffer };
+
+/** A request body as bytes, with its Content-Type. */
+export interface EncodedBody {
+  type: string;
+  bytes: Bytes;
 }
 
 export interface JsonResponse {
@@ -65,10 +74,20 @@ function withoutToken(text: string, token: string | undefined): string {
   return quotesToken(text, token) ? text.replaceAll(token, '[access token]') : text;
 }
 
+/** Whether the token is in what a log would show of an error. */
+function showsToken(err: unknown, token: string | undefined): boolean {
+  try {
+    // A Headers or Request object shows its content only with customInspect, and other objects can hide some with it.
+    return [true, false].some((customInspect) => quotesToken(inspect(err, { depth: 5, customInspect }), token));
+  } catch {
+    return true; // The error has an inspect method that throws.
+  }
+}
+
 /** A failure before a complete answer. Left out when it quotes the token, as errors of some fetch implementations do. */
 function transportError(err: unknown, timedOutAfter: number | undefined, token: string | undefined): WhatsAppApiError {
   const reason = (err as Error | null)?.message ?? String(err);
-  const leaks = quotesToken(reason + inspect(err, { depth: 5, customInspect: false }), token);
+  const leaks = quotesToken(reason, token) || showsToken(err, token);
   let message = `request failed: ${reason}`;
   if (leaks) message = 'request failed (details withheld because they contained the access token)';
   if (timedOutAfter !== undefined) message = `request timed out after ${timedOutAfter} ms`;
@@ -82,7 +101,7 @@ function transportError(err: unknown, timedOutAfter: number | undefined, token: 
  */
 async function exchange<T>(
   url: string,
-  init: { method: string; headers: Record<string, string>; body?: string | FormData },
+  init: { method: string; headers: Record<string, string>; body?: string | Bytes },
   token: string | undefined,
   options: ResolvedFetchOptions,
   read: (response: Response) => Promise<T>
@@ -99,10 +118,12 @@ async function exchange<T>(
 }
 
 async function readJson(response: Response, token: string | undefined): Promise<JsonResponse> {
-  const text = withoutToken(await response.text(), token);
+  const received = await response.text();
+  const text = withoutToken(received, token);
   let body: unknown;
   try {
-    body = JSON.parse(text);
+    // The token is taken out after parsing, because JSON may escape one of its characters, such as "/".
+    body = JSON.parse(received, (_key, value: unknown) => (typeof value === 'string' ? withoutToken(value, token) : value));
   } catch {
     // Empty, or not JSON.
   }
@@ -146,7 +167,10 @@ export async function requestJson(request: JsonRequest, options: ResolvedFetchOp
     init.headers['Content-Type'] = 'application/json';
     init.body = JSON.stringify(request.body);
   }
-  if (request.form !== undefined) init.body = request.form; // fetch adds the Content-Type, with the boundary
+  if (request.encoded !== undefined) {
+    init.headers['Content-Type'] = request.encoded.type;
+    init.body = request.encoded.bytes;
+  }
   for (let retry = 0; ; retry += 1) {
     const res = await exchange(request.url, init, request.token, options, (response) => readJson(response, request.token));
     if (retry >= (request.maxRetries ?? 0) || !sentTooFast(res)) return res;
@@ -160,7 +184,7 @@ export async function requestBytes(
   token: string,
   maxBytes: number,
   options: ResolvedFetchOptions
-): Promise<{ data: Uint8Array; mimeType: string | undefined }> {
+): Promise<{ data: Bytes; mimeType: string | undefined }> {
   return exchange(url, { method: 'GET', headers: {} }, token, options, async (response) => {
     if (!response.ok) throw graphError(await readJson(response, token));
     const chunks: Uint8Array[] = [];

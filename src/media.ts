@@ -1,6 +1,7 @@
 import { types } from 'node:util';
 import { checkRequiredText } from './checks.js';
 import { ConfigurationError, MessageInputError } from './errors.js';
+import type { Bytes, EncodedBody } from './http.js';
 
 /*
  * Media of the Cloud API: upload, look up, download and delete.
@@ -45,10 +46,15 @@ export interface MediaInfo {
 export interface MediaSource {
   mediaId: string;
   url?: string | undefined;
+  /** The number that has the media. An incoming message says which. Default: the one of the client. */
+  phoneNumberId?: string | undefined;
 }
 
 export interface MediaTransferOptions {
-  /** Timeout of the upload or download in milliseconds, in place of the client's `timeoutMs`: a large file can take longer. */
+  /**
+   * Timeout of each request in milliseconds, in place of the client's `timeoutMs`: a large file can take longer.
+   * A download can need three requests, when the address has expired.
+   */
   timeoutMs?: number | undefined;
 }
 
@@ -58,7 +64,7 @@ export interface DownloadMediaOptions extends MediaTransferOptions {
 }
 
 export interface DownloadedMedia {
-  data: Uint8Array;
+  data: Bytes;
   /** The `Content-Type` of the answer. */
   mimeType: string | undefined;
 }
@@ -77,8 +83,8 @@ export const DEFAULT_MAX_DOWNLOAD_BYTES = 100 * MB;
 /** The host in every media URL of Meta's webhook pages, such as `webhooks/reference/messages/image`. */
 const META_MEDIA_HOST = 'lookaside.fbsbx.com';
 
-/** The parts of an upload request, or MessageInputError with every problem of the input. */
-export function uploadForm(input: UploadMediaInput): FormData {
+/** The body of an upload request, or MessageInputError with every problem of the input. */
+export async function uploadBody(input: UploadMediaInput): Promise<EncodedBody> {
   const { data, mimeType, filename } = (input ?? {}) as Partial<UploadMediaInput>;
   const issues: string[] = [];
   let size: number | undefined;
@@ -99,13 +105,21 @@ export function uploadForm(input: UploadMediaInput): FormData {
   // The page lists `type` as required, and its example gives the type only with the file. So both.
   form.append('type', mimeType as string);
   form.append('file', new Blob([data as Uint8Array<ArrayBuffer>], { type: mimeType as string }), filename as string);
-  return form;
+  // As bytes, because a `fetch` that is not Node's may not know this FormData class: the one of the npm
+  // package undici 7 sends the text "[object FormData]" in its place.
+  const encoded = new Response(form);
+  try {
+    return { type: encoded.headers.get('content-type') as string, bytes: new Uint8Array(await encoded.arrayBuffer()) };
+  } catch (err) {
+    // A Blob of a file that was changed or removed.
+    throw new MessageInputError([`data could not be read: ${(err as Error).message}`]);
+  }
 }
 
 /** A media id becomes part of a URL path, so it may not hold "/", "." or "?". */
-export function checkMediaId(mediaId: unknown): string {
-  if (typeof mediaId === 'string' && /^[\w-]+$/.test(mediaId)) return mediaId;
-  throw new MessageInputError(['mediaId must be the id of the media: letters, digits, - and _ only']);
+export function checkMediaId(issues: string[], mediaId: unknown): void {
+  if (typeof mediaId === 'string' && /^[\w-]+$/.test(mediaId)) return;
+  issues.push('mediaId must be the id of the media: letters, digits, - and _ only');
 }
 
 /** The origins that may receive the access token in a download. */
@@ -115,7 +129,7 @@ export function mediaOrigins(baseUrl: string, mediaHosts: unknown): Set<string> 
   if (!Array.isArray(mediaHosts)) throw new ConfigurationError('mediaHosts must be a list of host names');
   for (const host of mediaHosts) {
     const url = typeof host === 'string' && URL.canParse(`https://${host}`) ? new URL(`https://${host}`) : undefined;
-    if (url === undefined || url.host !== host.toLowerCase()) {
+    if (url === undefined || url.host !== host.toLowerCase() || host.includes('*')) {
       throw new ConfigurationError('mediaHosts must be a list of host names, such as "media.example.com"');
     }
     origins.add(url.origin);
@@ -123,13 +137,17 @@ export function mediaOrigins(baseUrl: string, mediaHosts: unknown): Set<string> 
   return origins;
 }
 
-/** The request carries the access token, so an address anywhere else is refused. The error names only the host. */
-export function checkMediaUrl(url: string, origins: Set<string>): void {
+/**
+ * The request carries the access token, so an address anywhere else is refused. The error names only the
+ * host. Request the address that this returns: a custom `fetch` could read an odd one in another way.
+ */
+export function checkMediaUrl(url: string, origins: Set<string>): string {
   if (!URL.canParse(url)) throw new MessageInputError(['the media url is not a valid URL']);
-  const { origin } = new URL(url);
+  const { origin, href } = new URL(url);
   if (!origins.has(origin)) {
     throw new ConfigurationError(
       `the media is on ${origin}, which does not get the access token: add its host to mediaHosts if you trust it`
     );
   }
+  return href;
 }

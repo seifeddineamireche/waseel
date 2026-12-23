@@ -35,7 +35,7 @@ export interface MediaInfo {
   /** Download address. It works for 5 minutes, and only with the access token. */
   url: string;
   mimeType: string | undefined;
-  /** SHA-256 hash of the file, as received. */
+  /** SHA-256 hash of the file, as received. Meta does not say how it is encoded here. */
   sha256: string | undefined;
   /** In bytes. */
   fileSize: number | undefined;

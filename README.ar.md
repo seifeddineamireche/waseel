@@ -5,7 +5,7 @@
 
 [English](README.md)
 
-مكتبة TypeScript للتعامل مع **واجهة WhatsApp Cloud API الرسمية** (Meta Graph API). ترسل الرسائل، وتتحقق من الـ webhooks وتقرؤها، وتوحّد أرقام الهواتف، وتطابق الكلمات المفتاحية العربية لبوتات بسيطة. ليست لها أي اعتمادية وقت التشغيل، ولا تستعمل إلا `fetch` ووحدات تأتي مع Node.js.
+مكتبة TypeScript للتعامل مع **واجهة WhatsApp Cloud API الرسمية** (Meta Graph API). ترسل الرسائل، وتتحقق من الـ webhooks وتقرؤها، وتوحّد أرقام الهواتف، وتطابق الكلمات المفتاحية العربية لبوتات بسيطة. لا تحتاج وقت التشغيل إلى أي حزمة أخرى، ولا تستعمل إلا `fetch` ووحدات تأتي مع Node.js.
 
 > **غير رسمية.** لم تصنع Meta ولا WhatsApp هذه المكتبة، ولا تعتمدها ولا تدعمها أي منهما. لا تستعمل المكتبة إلا Cloud API الرسمية، ولا تستعمل WhatsApp Web ولا أي بروتوكول مأخوذ بالهندسة العكسية. كُتبت من وثائق Meta العامة، و**لم تُجرَّب بعد على حساب WhatsApp Business حقيقي** (انظر [الحدود](#الحدود)). جرّبها أولًا برقم الاختبار الذي تعطيك إياه Meta.
 
@@ -68,7 +68,8 @@ const client = new WhatsAppClient({
 });
 
 try {
-  // رقم دولي كامل، ولا بأس بالمسافات والشرطات والأقواس
+  // رقم دولي كامل، ولا بأس بالمسافات والشرطات والأقواس كما هنا
+  // +966 50 123-4567
   const sent = await client.sendText('+966501234567', 'مرحبا');
   console.log(sent.messageId);
 } catch (err) {
@@ -98,8 +99,8 @@ const client = new WhatsAppClient({
 
 const route = createKeywordRouter([
   { id: 'hours', keywords: ['ساعات العمل', 'متى تفتحون'] },
-  { id: 'price', keywords: ['سعر', 'أسعار'], attachedLetters: true }, // تطابق أيضًا "السعر" و"والأسعار"
-  { id: 'how-much', keywords: ['كم'] } // كلمة كاملة، فلا تطابق "مرحبا بكم"
+  { id: 'price', keywords: ['سعر', 'أسعار'], attachedLetters: true }, // فالكلمتان "السعر" و"والأسعار" تطابقان أيضًا
+  { id: 'how-much', keywords: ['كم'] } // كلمة كاملة، فالتحية "مرحبا بكم" لا تطابقها
 ]);
 
 const MAX_BODY_BYTES = 4 * 1024 * 1024; // قد يصل حجم الطلب إلى 3 ميغابايت
@@ -113,7 +114,7 @@ async function handleMessage(message: IncomingMessage): Promise<void> {
 }
 
 createServer(async (req, res) => {
-  // أبقِ كل شيء هنا في الداخل: الخطأ الذي يفلت من هذه الدالة يوقف البرنامج كله
+  // أبقِ كل شيء داخل الكتلة التالية: الخطأ الذي يفلت من هذه الدالة يوقف البرنامج كله
   try {
     const url = new URL(`http://localhost${req.url}`);
     if (url.pathname !== '/webhook') return void res.writeHead(404).end();
@@ -153,7 +154,7 @@ createServer(async (req, res) => {
 }).listen(3000);
 ```
 
-لا تتصل Meta إلا بعنوان HTTPS عام، فإذا كنت تعمل على حاسوبك فضع نفقًا (tunnel) أمام المنفذ 3000. شغّل الخادم أولًا. ثم اكتب ذلك العنوان وفي آخره <code dir="ltr">/webhook</code>، ومعه رمز التحقق، في إعدادات الـ webhook في التطبيق، واشترك في الحقل `messages`: انظر [استقبال الـ webhooks](#استقبال-الـ-webhooks). وانشر التطبيق أيضًا: يكون التطبيق الجديد في [وضع التطوير](https://developers.facebook.com/documentation/development/build-and-test/app-modes)، وعندها [لا ترسل Meta كل الـ webhooks](https://developers.facebook.com/documentation/business-messaging/whatsapp/webhooks/overview#troubleshooting).
+لا تتصل Meta إلا بعنوان HTTPS عام، فإذا كنت تعمل على حاسوبك فضع نفقًا (tunnel) أمام المنفذ 3000. شغّل الخادم أولًا. ثم اكتب ذلك العنوان وفي آخره <code dir="ltr">/webhook</code>، ومعه رمز التحقق، في إعدادات الـ webhook في التطبيق، واشترك في الحقل `messages`: انظر [استقبال الـ webhooks](#استقبال-الـ-webhooks). وانشر التطبيق أيضًا: يكون التطبيق الجديد في [وضع التطوير](https://developers.facebook.com/documentation/development/build-and-test/app-modes)، وعندها [لا ترسل Meta كل الـ webhooks](https://developers.facebook.com/documentation/business-messaging/whatsapp/webhooks/overview#troubleshooting). ولتجرّب المثال اكتب "متى تفتحون؟" إلى رقم التطبيق: لا يجيب إلا عن هذه القاعدة، ويسكت عن غيرها.
 
 تجد بوتًا كاملًا لمطعم، يعرض قائمة الطعام ويستلم طلبات الزبائن ويسألهم عن موقع التوصيل، في [`examples/bot.js`](examples/bot.js).
 
@@ -191,7 +192,8 @@ await client.sendContacts(to, {
   contacts: [{ formattedName: 'Sara, support', phones: [{ phone: '+966 50 123 4567', waId: '966501234567' }] }]
 });
 
-// معرّف رسالة وصلتك
+// معرّف رسالة وصلتك، وتأخذه منها هكذا
+// incomingMessageId = message.id
 await client.sendReaction(to, incomingMessageId, '👍');
 await client.markAsRead(incomingMessageId, { typingIndicator: true });
 ```
@@ -212,10 +214,10 @@ await client.markAsRead(incomingMessageId, { typingIndicator: true });
   - رقم الهاتف يمر على <code dir="ltr">normalizePhone()</code> بلا دولة افتراضية، فمرّر أرقامًا دولية كاملة. ويُرسل بعلامة الجمع، لأن Meta تضع مفتاح دولة رقمك التجاري أمام الرقم الذي لا علامة له؛
   - معرّف المستخدم، مثل `US.13491208655302741918`، هو `userId` في رسالة واردة، أو `recipientUserId` في عنصر من `events.statuses`. ويكون في النتيجة عندها `userId` بدل `waId`. ولا يعمل إلا من أرقام الشركة التي وصل إليها، ولا مع قوالب المصادقة، فترفضها Meta برمز الخطأ `131062`.
 - الحدود التي توثقها Meta تُفحص قبل إرسال أي شيء: النص 4096 حرفًا، وعنوان الزر 20، والقائمة 10 صفوف على الأكثر، والتعليق 1024، وغيرها. ويسرد `MessageInputError` كل المشاكل دفعة واحدة. والجدول الكامل في `MESSAGE_LIMITS`. ويُرسل شيئان كما هما، لأن المكتبة لا تستطيع الحكم عليهما:
-  - مكوّنات القالب `components`. وفيها قيم متغيراته: في المثال أعلاه تحل `1042` محل <code dir="ltr">{{1}}</code> في النص. والمتغير الذي له اسم، مثل <code dir="ltr">{{first_name}}</code>، يحتاج إلى اسمه أيضًا: <code dir="ltr">{ type: 'text', parameter_name: 'first_name', text: 'Sara' }</code>. وحدودها تتبع النص المعتمد. وأنواعها معرّفة لكل قالب توثقه Meta، مثل القسائم والشرائح (carousel) وكلمات المرور لمرة واحدة. وإذا كان في آخر عنوان زر الرابط متغير فرمّز قيمته بنفسك (`encodeURIComponent`)، إلا كلمة المرور لمرة واحدة؛
+  - مكوّنات القالب `components`. وفيها قيم متغيراته: في المثال أعلاه تحل `1042` محل <code dir="ltr">{{1}}</code> في النص. والمتغير الذي له اسم، مثل <code dir="ltr">{{first_name}}</code>، يحتاج إلى اسمه أيضًا: <code dir="ltr">{ type: 'text', parameter_name: 'first_name', text: 'Sara' }</code>. وحدودها تتبع النص المعتمد. وأنواعها معرّفة لكل قالب توثقه Meta، مثل القسائم والشرائح (carousel) وكلمات المرور لمرة واحدة. وإذا كان الرابط الذي يفتحه الزر ينتهي بمتغير فرمّز قيمة المتغير بنفسك (`encodeURIComponent`)، إلا كلمة المرور لمرة واحدة؛
   - صيغة ملف الوسائط: انظر [الأنواع المدعومة](https://developers.facebook.com/documentation/business-messaging/whatsapp/business-phone-numbers/media#supported-media-types) عند Meta.
 - الإصدار الافتراضي من Graph API هو `DEFAULT_GRAPH_API_VERSION`. وللالتزام بإصدار آخر حدّده في `apiVersion`. وتتخلى المكتبة عن الطلب بعد 30 ثانية، أو بعد `timeoutMs` التي تحددها. ويمكنك أن تمرّر `fetch` خاصة بك، من أجل proxy مثلًا.
-- ترفض Meta الرسائل السريعة أكثر من اللازم: برمز الخطأ `130429` فوق طاقة رقمك (80 رسالة في الثانية افتراضيًا، والرسائل الواردة محسوبة منها)، وبرمز الخطأ `131056` فوق رسالة كل 6 ثوانٍ إلى المستخدم نفسه، بعد دفعة لا تزيد على 45. والخيار `maxRetries` عند إنشاء الـ `client` (من 0 إلى 5، ومعطّل افتراضيًا) يعيد إرسال الرسالة المرفوضة بعد ثانية إلى ثانيتين، ثم 4 إلى 8، ثم 16 إلى 32 وهكذا، [كما تنصح Meta](https://developers.facebook.com/documentation/business-messaging/whatsapp/about-the-platform#rate-limits). وقبل أن تفعّله اعلم أن:
+- ترفض Meta الرسائل السريعة أكثر من اللازم: برمز الخطأ `130429` فوق طاقة رقمك (80 رسالة في الثانية افتراضيًا، والرسائل الواردة محسوبة منها)، وبرمز الخطأ `131056` فوق رسالة كل 6 ثوانٍ إلى المستخدم نفسه، بعد 45 رسالة متتابعة على الأكثر. والخيار `maxRetries` عند إنشاء الـ `client` (من 0 إلى 5، ومعطّل افتراضيًا) يعيد إرسال الرسالة المرفوضة بعد ثانية إلى ثانيتين، ثم 4 إلى 8، ثم 16 إلى 32 وهكذا، [كما تنصح Meta](https://developers.facebook.com/documentation/business-messaging/whatsapp/about-the-platform#rate-limits). وقبل أن تفعّله اعلم أن:
   - الرسالة التي تفشل لأي سبب آخر لا يُعاد إرسالها أبدًا، لأن إعادتها بعد انتهاء المهلة أو خطأ في الخادم قد توصلها إلى الزبون مرتين؛
   - الرفض قد يصل لاحقًا أيضًا، في حالة `failed` برموز الخطأ نفسها. وهذا تعالجه أنت؛
   - الإرسال مع القيمة 5 قد يبقى معلّقًا 11 دقيقة ونصف الدقيقة، زيادة على مدة الطلبات. فأجب عن الـ webhook قبل أن ترسل، ولا تجعل زبائن آخرين ينتظرون ذلك الإرسال. والرسالة المنتظِرة في الذاكرة فقط، وتضيع إذا توقف البرنامج؛

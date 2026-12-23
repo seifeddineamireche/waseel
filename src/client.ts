@@ -199,6 +199,7 @@ export type TemplateParameter =
   | { type: 'text'; text: string; parameter_name?: string | undefined }
   | {
       type: 'currency';
+      /** `amount_1000` is the amount multiplied by 1000: 100990 for $100.99. */
       currency: { fallback_value: string; code: string; amount_1000: number };
       parameter_name?: string | undefined;
     }

@@ -145,6 +145,7 @@ export interface IncomingMediaFields {
   mediaId: string;
   /** It can have parameters: a voice message is `audio/ogg; codecs=opus`. */
   mimeType: string | undefined;
+  /** SHA-256 hash of the file. In Meta's examples it is in base64, so compare it with `digest('base64')`, not `'hex'`. */
   sha256: string | undefined;
   /** Image, video and document only. */
   caption: string | undefined;
@@ -288,10 +289,13 @@ export interface IncomingUnsupportedMessage extends IncomingMessageBase {
    * `nfm_reply` or `call_permission_reply`, and for an `unsupported` message `unsupported.type`, when the
    * payload has them.
    *
-   * `edit` and `revoke` say that the user changed or deleted an earlier message, whose id is in `raw.edit` or
-   * `raw.revoke`. Meta sends them only for a number that is also used in the WhatsApp Business app:
+   * When `raw.type` is `edit` or `revoke`, the user changed or deleted an earlier message, whose id is
+   * `original_message_id` in `raw.edit` or `raw.revoke`. Meta sends these two only for a number that is also used
+   * in the WhatsApp Business app:
    * https://developers.facebook.com/documentation/business-messaging/whatsapp/webhooks/reference/messages/edit
    * https://developers.facebook.com/documentation/business-messaging/whatsapp/webhooks/reference/messages/revoke
+   * Here `edit` can also come from a message whose `raw.type` is `unsupported`. That one has no `raw.edit`, and
+   * does not say which message was changed.
    */
   originalType: string | undefined;
   errors: WebhookErrorDetail[];

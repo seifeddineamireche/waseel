@@ -151,7 +151,7 @@ createServer(async (req, res) => {
 }).listen(3000);
 ```
 
-Meta calls only a public HTTPS address, so on your own computer put a tunnel in front of port 3000. Start the server first. Then enter that address with `/webhook` at the end, and your verify token, in the webhook configuration of the app, and subscribe to `messages`: see [Webhooks](#webhooks). Publish the app as well: a new one is in [Development mode](https://developers.facebook.com/documentation/development/build-and-test/app-modes), and then Meta [does not send all webhooks](https://developers.facebook.com/documentation/business-messaging/whatsapp/webhooks/overview#troubleshooting).
+Meta calls only a public HTTPS address, so on your own computer put a tunnel in front of port 3000. Start the server first. Then enter that address with `/webhook` at the end, and your verify token, in the webhook configuration of the app, and subscribe to `messages`: see [Webhooks](#webhooks). Publish the app as well: a new one is in [Development mode](https://developers.facebook.com/documentation/development/build-and-test/app-modes), and then Meta [does not send all webhooks](https://developers.facebook.com/documentation/business-messaging/whatsapp/webhooks/overview#troubleshooting). To try it, write "متى تفتحون؟" to the number of the app: the example answers only that rule, and stays silent for anything else.
 
 A complete bot, with a menu, orders and the location of the customer, is in [`examples/bot.js`](examples/bot.js).
 

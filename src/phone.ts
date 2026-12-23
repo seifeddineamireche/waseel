@@ -30,6 +30,8 @@ const NON_ASCII_DIGIT_RX = /[\u0660-\u0669\u06F0-\u06F9]/g;
 const INVISIBLE_RX = /\p{Default_Ignorable_Code_Point}/gu;
 // After digit mapping, only digits and common separators may remain.
 const ALLOWED_RX = /^\+?[0-9\s\-().\u00A0]*$/;
+/** "966501234567.0", as a spreadsheet writes a number. In a number with dots between its groups fewer digits stand together. */
+const DECIMAL_RX = /[0-9]{7}\.00?$/;
 /** Far more than any way of writing 15 digits. It keeps the work on a hostile input small. */
 const MAX_INPUT_LENGTH = 200;
 
@@ -148,8 +150,9 @@ function checkOptions(options: NormalizePhoneOptions): readonly number[] {
  * https://developers.facebook.com/documentation/business-messaging/whatsapp/messages/send-messages
  * WhatsAppClient adds the plus sign when it sends.
  *
- * Accepted: `+966 50 123 4567`, `00966501234567`, `966-50-123-4567`, `(+966) 50 123 4567`, and the
- * same written with Arabic-Indic or Persian digits, or with another kind of dash.
+ * Accepted: `+966 50 123 4567`, `00966501234567`, `966-50-123-4567`, `966.50.123.4567`,
+ * `(+966) 50 123 4567`, and the same written with Arabic-Indic or Persian digits, or with another kind of
+ * dash. `966501234567.0` is refused: a spreadsheet saved it as a number, which also loses a leading 0 or +.
  *
  * - A leading `+` or `00` marks an international number. In countries where a leading 0 is only
  *   dialled inside the country, a 0 left after the country code is dropped: `+966 0501234567` and
@@ -180,6 +183,12 @@ export function normalizePhone(input: string, options: NormalizePhoneOptions = {
   if (text.length > MAX_INPUT_LENGTH) throw new MessageInputError(['phone number is too long']);
   if (!ALLOWED_RX.test(text)) {
     throw new MessageInputError(['phone number contains characters other than digits, spaces and - ( ) . +']);
+  }
+  // The last 0 would be read as one more digit, which can give the number of somebody else.
+  if (DECIMAL_RX.test(text)) {
+    throw new MessageInputError([
+      'phone number ends in .0: it was saved as a number, which also loses a leading 0 or +, so save it as text'
+    ]);
   }
 
   const written = digitsOf(text);

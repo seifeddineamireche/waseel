@@ -27,6 +27,17 @@ test('normalizePhone: parentheses and dots', () => {
   assert.equal(normalizePhone('(966) 50.123.4567'), '966501234567');
 });
 
+test('normalizePhone: a number that a spreadsheet saved as a decimal is refused, because its .0 would add a digit', () => {
+  const saudi = { defaultCountryCode: '966', nationalNumberLength: 9 };
+  for (const input of ['966501234567.0', '+966501234567.0', '501234567.0', '501234567.00', ' ٩٦٦٥٠١٢٣٤٥٦٧.٠ ']) {
+    assert.throws(() => normalizePhone(input, saudi), /phone number ends in \.0/, input);
+  }
+  // Dots that people write between the groups of a number.
+  assert.equal(normalizePhone('+33 1.23.45.67.00'), '33123456700');
+  assert.equal(normalizePhone('01 23 45 67.00', { defaultCountryCode: '33' }), '33123456700');
+  assert.equal(normalizePhone('966.501.234.500'), '966501234500');
+});
+
 test('normalizePhone: Arabic-Indic digits', () => {
   assert.equal(normalizePhone('+٩٦٦ ٥٠ ١٢٣ ٤٥٦٧'), '966501234567');
 });

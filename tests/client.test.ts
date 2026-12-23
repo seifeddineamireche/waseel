@@ -118,9 +118,10 @@ test('constructor: each refusal says what is wrong', () => {
   }
 });
 
-test('constructor: spaces and line breaks around the token and the id are ignored', async () => {
+test('constructor: spaces and line breaks around the token, the id and the version are ignored', async () => {
   // As in a secret read from a file.
-  const { client, calls } = setup(undefined, { accessToken: `${TOKEN}\r\n`, phoneNumberId: ` ${PHONE_ID}\n`, baseUrl: 'HTTPS://graph.facebook.com' });
+  const options = { accessToken: `${TOKEN}\r\n`, phoneNumberId: ` ${PHONE_ID}\n`, apiVersion: `${DEFAULT_GRAPH_API_VERSION}\n`, baseUrl: 'HTTPS://graph.facebook.com' };
+  const { client, calls } = setup(undefined, options);
   await client.sendText(TO, 'x');
   assert.equal(client.phoneNumberId, PHONE_ID);
   assert.equal(only(calls).url.toLowerCase(), URL_.toLowerCase());

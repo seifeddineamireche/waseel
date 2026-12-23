@@ -786,7 +786,7 @@ function queryValue(query: Record<string, unknown> | ValueReader, name: string):
  * value of `hub.challenge`, which you send back as the response body with status 200. The docs
  * note that PHP rewrites dots to underscores, so `hub_mode` style names are accepted too.
  * `query` is the parsed query string: a plain object such as Express's `req.query`, or a
- * `URLSearchParams`.
+ * `URLSearchParams`. Spaces and line breaks around the token are ignored, as in verifySignature.
  *
  * Throws ConfigurationError for a blank verifyToken (fail closed) and WebhookVerificationError
  * for a wrong mode, wrong token or missing challenge.
@@ -801,7 +801,7 @@ export function verifySubscription(query: Record<string, unknown> | ValueReader,
   const token = pick('verify_token');
   // Both sides are hashed first so the comparison does not reveal the token length.
   const digest = (s: string): string => createHash('sha256').update(s, 'utf8').digest('hex');
-  if (token === undefined || !safeEqual(digest(token), digest(verifyToken))) {
+  if (token === undefined || !safeEqual(digest(token.trim()), digest(verifyToken.trim()))) {
     throw new WebhookVerificationError('verify token does not match');
   }
   const challenge = pick('challenge');

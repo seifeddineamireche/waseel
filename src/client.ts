@@ -398,9 +398,11 @@ function checkSendOptions(issues: string[], { replyTo, callbackData }: SendOptio
   checkOptionalText(issues, 'callbackData', callbackData, MESSAGE_LIMITS.callbackData);
 }
 
-/** An id becomes part of a URL path. */
-function checkDigits(issues: string[], label: string, value: unknown): void {
-  if (typeof value !== 'string' || !/^\d+$/.test(value)) issues.push(`${label} must be a string of digits`);
+/** An id that becomes part of a URL path, without the spaces or the line break around it. */
+function digitsOnly(issues: string[], label: string, value: unknown): string {
+  const id = typeof value === 'string' ? value.trim() : '';
+  if (!/^\d+$/.test(id)) issues.push(`${label} must be a string of digits`);
+  return id;
 }
 
 /** The errors do not repeat the URL, because it may hold a password. */
@@ -460,10 +462,8 @@ export class WhatsAppClient {
         'phoneNumberId must contain digits only: it is the id that Meta shows for the number, not the phone number'
       );
     }
-    const apiVersion = options.apiVersion ?? DEFAULT_GRAPH_API_VERSION;
-    if (!API_VERSION_PATTERN.test(apiVersion)) {
-      throw new ConfigurationError(`apiVersion must look like "v27.0", got "${String(apiVersion)}"`);
-    }
+    const apiVersion = String(options.apiVersion ?? DEFAULT_GRAPH_API_VERSION).trim();
+    if (!API_VERSION_PATTERN.test(apiVersion)) throw new ConfigurationError(`apiVersion must look like "v27.0", got "${apiVersion}"`);
     const baseUrl = checkBaseUrl(options.baseUrl ?? DEFAULT_GRAPH_BASE_URL);
     const { messagingAccountId } = options;
     if (messagingAccountId !== undefined && (isBlank(messagingAccountId) || !/^[0-9]+$/.test(messagingAccountId.trim()))) {
@@ -830,7 +830,7 @@ export class WhatsAppClient {
     checkMediaId(issues, mediaId);
     const { maxBytes = DEFAULT_MAX_DOWNLOAD_BYTES } = optionsOf(issues, opts);
     // An incoming message has "" when the webhook did not name the number.
-    if (phoneNumberId !== undefined && phoneNumberId !== '') checkDigits(issues, 'phoneNumberId', phoneNumberId);
+    if (phoneNumberId !== undefined && phoneNumberId !== '') digitsOnly(issues, 'phoneNumberId', phoneNumberId);
     if (!Number.isSafeInteger(maxBytes) || maxBytes < 1) issues.push('maxBytes must be a whole number from 1');
     fail(issues);
     const http = this.#httpFor(opts);
@@ -871,7 +871,7 @@ export class WhatsAppClient {
     const issues: string[] = [];
     const { messagingAccountId = this.#messagingAccountId, status, pageSize } = optionsOf(issues, opts);
     if (messagingAccountId === undefined) issues.push('messagingAccountId is required, here or in the client options');
-    else checkDigits(issues, 'messagingAccountId', messagingAccountId);
+    const account = messagingAccountId === undefined ? '' : digitsOnly(issues, 'messagingAccountId', messagingAccountId);
     checkOptionalText(issues, 'status', status);
     if (pageSize !== undefined && (!Number.isSafeInteger(pageSize) || pageSize < 1)) issues.push('pageSize must be a whole number from 1');
     fail(issues);
@@ -879,7 +879,7 @@ export class WhatsAppClient {
     if (status !== undefined) query.set('status', status.toLowerCase());
     if (pageSize !== undefined) query.set('limit', String(pageSize));
     for (;;) {
-      const res = await this.#call('GET', `${messagingAccountId}/message_templates?${query}`);
+      const res = await this.#call('GET', `${account}/message_templates?${query}`);
       const { data, paging } = asRecord(res.body) ?? {};
       if (!Array.isArray(data)) throw incomplete(res, 'the API answered without a list of templates');
       for (const item of data) {
@@ -905,9 +905,9 @@ export class WhatsAppClient {
    */
   async getTemplate(templateId: string): Promise<TemplateInfo> {
     const issues: string[] = [];
-    checkDigits(issues, 'templateId', templateId);
+    const id = digitsOnly(issues, 'templateId', templateId);
     fail(issues);
-    const res = await this.#call('GET', `${templateId}?${new URLSearchParams({ fields: TEMPLATE_FIELDS })}`);
+    const res = await this.#call('GET', `${id}?${new URLSearchParams({ fields: TEMPLATE_FIELDS })}`);
     const template = templateInfo(res.body);
     if (template === undefined) throw incomplete(res, 'the API answered without the id of the template');
     return template;

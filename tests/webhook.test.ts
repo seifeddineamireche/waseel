@@ -78,6 +78,14 @@ test('verifySubscription accepts the PHP-style underscore names and array values
   assert.equal(verifySubscription(q, 'my-token'), '42');
 });
 
+test('verifySubscription ignores a line break after the token, as in a token read from a file', () => {
+  const query = (token: string) => ({ 'hub.mode': 'subscribe', 'hub.verify_token': token, 'hub.challenge': '42' });
+  for (const [sent, own] of [['my-token', 'my-token\r\n'], ['my-token ', 'my-token '], [' my-token', 'my-token']] as const) {
+    assert.equal(verifySubscription(query(sent), own), '42');
+  }
+  assert.throws(() => verifySubscription(query('mytoken'), 'my token'), WebhookVerificationError);
+});
+
 test('verifySubscription rejects a wrong token', () => {
   const q = { 'hub.mode': 'subscribe', 'hub.verify_token': 'other', 'hub.challenge': '1' };
   assert.throws(() => verifySubscription(q, 'my-token'), WebhookVerificationError);

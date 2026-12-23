@@ -120,7 +120,7 @@ test('listTemplates: a next page without a new cursor is an error, not the end a
 test('listTemplates: uses the account of the client unless another one is given', async () => {
   const { client, urls } = setup([[{ data: [] }], [{ data: [] }]], { messagingAccountId: '555' });
   await all(client.listTemplates());
-  await all(client.listTemplates({ messagingAccountId: ACCOUNT }));
+  await all(client.listTemplates({ messagingAccountId: `${ACCOUNT}\n` })); // the client option may end in a line break too
   assert.deepEqual(urls.map((url) => url.pathname), ['/v27.0/555/message_templates', `/v27.0/${ACCOUNT}/message_templates`]);
 });
 

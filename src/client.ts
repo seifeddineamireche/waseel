@@ -236,6 +236,7 @@ export interface TemplateCarousel {
   cards: { /** Position of the card, from 0. */ card_index: number; components: TemplateComponent[] }[];
 }
 
+/** What to send, and nothing about how: `replyTo` and `callbackData` go in the third argument of sendTemplate. */
 export interface TemplateMessage {
   /** Name of an approved template. */
   name: string;

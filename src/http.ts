@@ -1,5 +1,6 @@
 import { timingSafeEqual } from 'node:crypto';
 import { inspect, types } from 'node:util';
+import { asRecord } from './checks.js';
 import { ConfigurationError, WhatsAppApiError } from './errors.js';
 
 export const DEFAULT_TIMEOUT_MS = 30_000;
@@ -141,8 +142,10 @@ async function readJson(response: Response, token: string | undefined): Promise<
  * https://developers.facebook.com/docs/graph-api/overview/rate-limiting
  */
 function sentTooFast(res: JsonResponse): boolean {
-  const code = (res.body as { error?: { code?: unknown } | null } | null | undefined)?.error?.code;
-  return code === 130429 || code === 131056;
+  const { error, messages } = asRecord(res.body) ?? {};
+  const code = asRecord(error)?.code;
+  // An answer that also has a message id would not be a clear refusal.
+  return messages === undefined && (code === 130429 || code === 131056);
 }
 
 /**

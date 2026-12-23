@@ -69,6 +69,8 @@ export const MESSAGE_LIMITS = {
   urlButtonHeaderText: 60,
   /** Location request. https://developers.facebook.com/documentation/business-messaging/whatsapp/messages/location-request-messages */
   locationRequestBody: 1024,
+  /** callbackData. https://developers.facebook.com/documentation/business-messaging/whatsapp/changelog (January 26, 2024) */
+  callbackData: 512,
   /** Contact cards in one message. https://developers.facebook.com/documentation/business-messaging/whatsapp/messages/contacts-messages */
   contactsMax: 257,
   /** Caption of image, video and document messages.
@@ -105,9 +107,12 @@ export interface WhatsAppClientOptions extends FetchOptions {
   /**
    * How many times to send a message again when Meta refuses it because it came too fast, with code
    * 130429 (the throughput of your number) or 131056 (too many messages to one user). From 0 to 5,
-   * default 0. The waits follow Meta's advice: 1 to 2 seconds, then 4 to 8, 16 to 32 and so on, up to 11
-   * minutes in all for 5. Nothing else is sent again: after a timeout or a server error, the customer
-   * could get the message twice.
+   * default 0. The waits follow Meta's advice: 1 to 2 seconds, then 4 to 8, 16 to 32 and so on. Nothing
+   * else is sent again: after a timeout or a server error, the customer could get the message twice.
+   *
+   * With 5, the promise of a send can stay pending for 11 and a half minutes, plus the requests. So
+   * answer a webhook before you send, and do not make other customers wait for that send. A message that
+   * waits is only in memory, and one that you send later can arrive before it. This goes for markAsRead too.
    * https://developers.facebook.com/documentation/business-messaging/whatsapp/about-the-platform#rate-limits
    */
   maxRetries?: number | undefined;
@@ -146,8 +151,8 @@ export interface ReplyOption {
 /** What every message can have, except a reaction. */
 export interface SendOptions extends ReplyOption {
   /**
-   * Any text of yours, such as an order number. Every status of the message brings it back as
-   * `callbackData` (sent as `biz_opaque_callback_data`).
+   * A text of yours, such as an order number: at most 512 characters. Every status of the message brings
+   * it back as `callbackData` (sent as `biz_opaque_callback_data`).
    * https://developers.facebook.com/documentation/business-messaging/whatsapp/webhooks/reference/messages/status
    */
   callbackData?: string | undefined;
@@ -384,7 +389,7 @@ type Recipient = { to: string } | { recipient: string };
 
 function checkSendOptions(issues: string[], { replyTo, callbackData }: SendOptions): void {
   if (replyTo !== undefined && isBlank(replyTo)) issues.push('replyTo must be a non-empty message id');
-  checkOptionalText(issues, 'callbackData', callbackData);
+  checkOptionalText(issues, 'callbackData', callbackData, MESSAGE_LIMITS.callbackData);
 }
 
 /** An id becomes part of a URL path. */
@@ -550,7 +555,7 @@ export class WhatsAppClient {
     });
     fail(issues);
     const action = { buttons: buttons.map((b) => ({ type: 'reply', reply: { id: b?.id, title: b?.title } })) };
-    return this.#sendInteractive(recipient, 'button', input, action, header);
+    return this.#sendInteractive(recipient, 'button', input, action, { header, footer: input.footer });
   }
 
   /**
@@ -572,7 +577,7 @@ export class WhatsAppClient {
     checkSendOptions(issues, input);
     fail(issues);
     const action = { name: 'cta_url', parameters: { display_text: input.buttonText, url: input.url } };
-    return this.#sendInteractive(recipient, 'cta_url', input, action, header);
+    return this.#sendInteractive(recipient, 'cta_url', input, action, { header, footer: input.footer });
   }
 
   /**
@@ -653,7 +658,8 @@ export class WhatsAppClient {
         rows: rows.map((row) => ({ id: row?.id, title: row?.title, description: row?.description }))
       }))
     };
-    return this.#sendInteractive(recipient, 'list', input, action, headerObject(issues, input.header));
+    const header = headerObject(issues, input.header);
+    return this.#sendInteractive(recipient, 'list', input, action, { header, footer: input.footer });
   }
 
   /**
@@ -936,12 +942,11 @@ export class WhatsAppClient {
   #sendInteractive(
     recipient: Recipient,
     type: string,
-    input: SendOptions & { body: string; footer?: string | undefined },
+    input: SendOptions & { body: string },
     action: Record<string, unknown>,
-    header?: Record<string, unknown>
+    { header, footer }: { header?: Record<string, unknown> | undefined; footer?: string | undefined } = {}
   ): Promise<SendResult> {
-    const footer = input.footer === undefined ? undefined : { text: input.footer };
-    const interactive = { type, header, body: { text: input.body }, footer, action };
+    const interactive = { type, header, body: { text: input.body }, footer: footer === undefined ? undefined : { text: footer }, action };
     return this.#send(recipient, 'interactive', { interactive }, input);
   }
 

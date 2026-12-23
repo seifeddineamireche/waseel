@@ -65,6 +65,8 @@ test('callbackData goes with every kind of message, next to replyTo', async () =
     assert.ok(!('biz_opaque_callback_data' in (await sentBy(() => send(TO, {})))), String(sent.type));
     assert.deepEqual(await issuesOf(() => send(TO, { callbackData: ' ' })), ['callbackData must not be empty (leave it out instead)']);
     assert.deepEqual(await issuesOf(() => send(TO, { callbackData: 1042 as never })), ['callbackData must be a string']);
+    await sentBy(() => send(TO, { callbackData: 'x'.repeat(512) }));
+    assert.deepEqual(await issuesOf(() => send(TO, { callbackData: 'x'.repeat(513) })), ['callbackData is 513 characters, the maximum is 512']);
   }
 });
 
@@ -100,6 +102,14 @@ test('anything else with letters is still refused as a phone number', async () =
     const [issue, ...more] = await issuesOf(() => client.sendText(to, 'x'));
     assert.match(issue ?? '', /^phone number /, to);
     assert.deepEqual(more, []);
+  }
+});
+
+test('the requests for a location and for a phone number send only what they document', async () => {
+  const input = { body: 'b', footer: 5, header: 'h' };
+  for (const send of [() => client.sendLocationRequest(TO, input), () => client.sendContactRequest(TO, input)]) {
+    const { interactive } = (await sentBy(send)) as { interactive: object };
+    assert.deepEqual(Object.keys(interactive), ['type', 'body', 'action']);
   }
 });
 

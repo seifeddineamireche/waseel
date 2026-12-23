@@ -285,6 +285,7 @@ export interface MessageStatusEvent {
    * message was sent to a user id and the phone number is not available.
    */
   recipientId: string | undefined;
+  /** User id of the recipient. Meta leaves it out of a `failed` status when the message was sent to a phone number. */
   recipientUserId: string | undefined;
   /** `group` for a message sent to a group. Meta leaves it out for a person. */
   recipientType: string | undefined;

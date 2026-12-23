@@ -74,6 +74,7 @@ test('maxRetries: a failure after which the message may have been sent is never 
     () => json({ error: 'refused' }, 500),
     () => json({ error: null }, 500),
     () => json({ error: { message: 'm', code: '130429' } }, 400),
+    () => json({ error: { message: 'm', code: 130429 }, messages: [{ id: 'wamid.OUT' }] }),
     // 4 and 80007 count requests per hour, 131048 and 131064 need a person, and the rest are failures of a server.
     ...[1, 2, 4, 368, 80007, 131000, 131016, 131026, 131048, 131049, 131057, 131064, 133016].map((code) => refusal(code))
   ];

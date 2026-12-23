@@ -248,8 +248,12 @@ test('normalizeArabic: normalizing twice changes nothing, and marks never matter
 const WORDS = ['سعر', 'السعر', 'كم', 'ساعات', 'العمل', 'لبن', 'اللبن', 'ال', 'و', 'لل', 'الم', 'vip', 'عرض'];
 const PREFIXES = ['', '', '', 'و', 'ف', 'ب', 'ل', 'ال', 'لل', 'وال', 'بال', 'فلل', 'ك', 'ي', 'بب', 'الو'];
 const MODES = ['word', 'exact', 'prefix'] as const;
-/** "لل" before "لبن" gives the same letter three times, which counts once. */
-const calm = (word: string | undefined): string | undefined => word?.replace(/ل{3,}/g, 'ل');
+/** How a word is read: as written, or with one letter, or two, in place of three or more, as in "لل" before "لبن". */
+const READINGS: ((word: string) => string)[] = [
+  (word) => word,
+  (word) => word.replace(/(.)\1{2,}/g, (run, letter: string) => (run === word || /ل{3,}ه$/.test(word) ? letter + letter : letter)),
+  (word) => word.replace(/(.)\1{2,}/g, '$1$1')
+];
 
 test('matchKeywords and createKeywordRouter agree with a plain word-by-word comparison', () => {
   const r = random(99);
@@ -270,7 +274,9 @@ test('matchKeywords and createKeywordRouter agree with a plain word-by-word comp
     const expected = rules.find((rule) =>
       rule.keywords.some((phrase) => {
         const wanted = phrase.split(' ');
-        return starts(rule.match ?? 'word', wanted.length).some((at) => wanted.every((word, i) => calm(words[at + i]) === calm(word)));
+        return READINGS.some((read) =>
+          starts(rule.match ?? 'word', wanted.length).some((at) => wanted.every((word, i) => at + i < words.length && read(words[at + i] ?? '') === read(word)))
+        );
       })
     );
     const label = `${JSON.stringify(text)} ${JSON.stringify(rules)}`;

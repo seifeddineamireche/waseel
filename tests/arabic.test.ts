@@ -40,33 +40,68 @@ test('normalizeArabic: Arabic-Indic and Persian digits become 0-9', () => {
   assert.equal(normalizeArabic('طلب ٠١٢٣٤٥٦٧٨٩ و ۰۱۲۳۴۵۶۷۸۹'), 'طلب 0123456789 و 0123456789');
 });
 
-test('normalizeArabic: a letter repeated for emphasis counts once', () => {
-  const route = createKeywordRouter([
-    { id: 'price', keywords: ['السعر', 'بكام', 'شحال', 'قداش'] },
-    { id: 'delivery', keywords: ['توصيل'] },
-    { id: 'lost', keywords: ['ضاع'] }
-  ]);
-  for (const text of ['السعررر؟', 'بكاااام', 'شحااااال الكشف', 'قدااااش الدواء', 'الســـعررر']) assert.equal(route(text)?.rule.id, 'price', text);
-  assert.equal(route('فيه توصييييل؟')?.rule.id, 'delivery');
-  assert.equal(route('الطرد متاعي ضاااااع')?.rule.id, 'lost');
-  // Two are a normal spelling, and so are three where the word has them in every spelling.
-  assert.equal(normalizeArabic('ممتاز تتبع اللهم'), 'ممتاز تتبع اللهم');
-  assert.equal(normalizeArabic('ممتاااز'), 'ممتاز');
-  assert.equal(matchKeywords('أريد موعد مع الأخصائيين', [{ id: 'doctors', keywords: ['الأخصائيين'] }])?.rule.id, 'doctors');
-  // A ئ or ؤ beside ي or و is no emphasis: "شيئين" is two things, and "شين" is ugly.
-  const other: KeywordRule[] = [{ id: 'other', keywords: ['شين', 'سين', 'بيه', 'بين', 'مهين', 'يون'] }];
-  for (const text of ['أبغى شيئين', 'منتجات سيئين', 'مواد بيئية', 'خبراء بيئيين', 'مهيئين', 'يؤوون']) assert.equal(matchKeywords(text, other), undefined, text);
-  assert.equal(normalizeArabic('مسؤوول شيئيين'), normalizeArabic('مسؤول شيئين'), 'with emphasis or a typing error');
-  // Not digits, and not Latin letters: XXL and XXXL are two sizes.
-  assert.equal(normalizeArabic('٥٠٠٠ XXXL www'), '5000 xxxl www');
+/** The rule that answers `text`, with one rule for each keyword. */
+const found = (text: string, keywords: string[], options: Partial<KeywordRule> = {}): string | undefined => {
+  const rules = keywords.map((keyword) => ({ id: keyword, keywords: [keyword], ...options }));
+  const match = matchKeywords(text, rules);
+  assert.deepEqual(createKeywordRouter(rules)(text), match, text);
+  return match?.rule.id;
+};
+
+test('a keyword is found when the customer repeats a letter for emphasis', () => {
+  const keywords = ['السعر', 'بكام', 'شحال', 'قداش', 'توصيل', 'ضاع', 'رئيس', 'ههه'];
+  for (const [text, keyword] of [
+    ['السعررر؟', 'السعر'],
+    ['الســـعـرّررر', 'السعر'],
+    ['بكاااام', 'بكام'],
+    ['شحااااال الكشف', 'شحال'],
+    ['قدااااش الدواء', 'قداش'],
+    ['فيه توصييييل؟', 'توصيل'],
+    ['الطرد متاعي ضاااااع', 'ضاع'],
+    ['رئييييس', 'رئيس'],
+    ['ههههههه', 'ههه']
+  ] as const) assert.equal(found(text, keywords), keyword, text);
+  assert.equal(found('والسعررر', ['سعر'], { attachedLetters: true }), 'سعر');
+  assert.equal(found('السعررر', ['السعر'], { match: 'exact' }), 'السعر');
+  assert.equal(found('السعررر بكم', ['السعر'], { match: 'prefix' }), 'السعر');
 });
 
-test('normalizeArabic: a number written against an Arabic word is a word of its own', () => {
-  const rules: KeywordRule[] = [{ id: 'size', keywords: ['مقاس'] }, { id: 'pizza', keywords: ['بيتزا'] }, { id: 'b12', keywords: ['ب12'] }];
-  for (const text of ['كاين مقاس42؟', 'مقاس٤٢', 'مقاس 42']) assert.equal(matchKeywords(text, rules)?.rule.id, 'size', text);
-  for (const text of ['3بيتزا', '۳بيتزا كبيرة']) assert.equal(matchKeywords(text, rules)?.rule.id, 'pizza', text);
-  for (const text of ['فيتامين ب12', 'فيتامين ب 12']) assert.equal(matchKeywords(text, rules)?.rule.id, 'b12', text);
-  assert.equal(normalizeArabic('ch7al 9adech B2'), 'ch7al 9adech b2', 'Arabizi has digits for letters');
+test('a letter that a word has twice is found once more when it is repeated', () => {
+  for (const [text, keyword] of [['ممممتاز', 'ممتاز'], ['كيف تتتبع الطلب', 'تتبع'], ['ملاييين', 'ملايين'], ['ان شاء اللللله', 'الله']] as const) {
+    assert.equal(found(text, [keyword]), keyword, text);
+  }
+});
+
+test('three equal letters that are not emphasis do not make another word', () => {
+  // ئ and ؤ are letters of their own beside ي and و: "شيئين" is two things, and "شين" is ugly.
+  for (const [text, other] of [['أبغى شيئين', 'شين'], ['أكياس بيئية', 'بيه'], ['مرئيين', 'مرين'], ['يؤوون', 'يون']] as const) {
+    assert.equal(found(text, [other]), undefined, text);
+    assert.equal(found(other, [text]), undefined, text);
+  }
+  assert.equal(found('أريد شيئين', ['شيئين']), 'شيئين');
+  // An attached letter in front of a word that starts with the same letter twice.
+  assert.equal(found('اربط بووكومرس وووكومرس', ['ووكومرس'], { attachedLetters: true }), 'ووكومرس');
+  assert.equal(found('مهتم بببغاء', ['ببغاء'], { attachedLetters: true }), 'ببغاء');
+  // "الله" with one ل more is not "آلة" (machine), and the هـ of a Hijri year is not a laugh.
+  for (const text of ['ان شاء اللله', 'واللللله']) assert.equal(found(text, ['آلة'], { attachedLetters: true }), undefined, text);
+  for (const text of ['1448هـ', '1448 هـ']) assert.equal(found(text, ['ههه']), undefined, text);
+  // Latin letters and digits: XXL and XXXL are two sizes, and 5000 is not 50.
+  assert.equal(found('مقاس XXXL', ['xl', 'XXL']), undefined);
+  assert.equal(found('5000', ['50', '500']), undefined);
+});
+
+test('a keyword is found when a number is written against it', () => {
+  for (const text of ['كاين مقاس42؟', 'مقاس٤٢', 'مقاس 42']) assert.equal(found(text, ['بيتزا', 'مقاس']), 'مقاس', text);
+  for (const text of ['3بيتزا', '۳بيتزا كبيرة']) assert.equal(found(text, ['بيتزا', 'مقاس']), 'بيتزا', text);
+  assert.equal(found('مقاس42', ['مقاس 42'], { match: 'exact' }), 'مقاس 42');
+  // In Arabizi a digit is a letter.
+  assert.equal(found('ch7al', ['al', '7', 'ch']), undefined);
+  // A keyword with its own number stays one word: "ب 12 دينار" is a price, and no vitamin.
+  assert.equal(found('عندكم فيتامين ب12؟', ['ب12']), 'ب12');
+  assert.equal(found('نعم ب 12 دينار', ['ب12']), undefined);
+  // An attached letter in front of a number.
+  assert.equal(found('ل4 أشخاص', ['4 أشخاص'], { match: 'exact', attachedLetters: true }), '4 أشخاص');
+  assert.equal(found('ب5 دولار فقط', ['5 دولار'], { match: 'prefix', attachedLetters: true }), '5 دولار');
 });
 
 test('normalizeArabic: a hamza on the line stays, because without it a word can become another', () => {

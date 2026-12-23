@@ -15,12 +15,6 @@ const MARKS_RX = /[\u0640\u06E5\u06E6]|(?=\p{Script_Extensions=Arabic})\p{M}/gu;
 // variation selector after an emoji such as ❤️) and the square drawn around the digit of 1️⃣.
 const INVISIBLE_RX = /\p{Default_Ignorable_Code_Point}|\u20E3/gu;
 const DIGIT_RX = /[\u0660-\u0669\u06F0-\u06F9]/g;
-// Three or more of the same letter are emphasis: "السعررر". Latin letters stay, because XXL and XXXL are two sizes.
-const EMPHASIS_RX = /((?=\p{L})\p{Script=Arabic})\1{2,}/gu;
-// Three or more ي or و that come from ئ or ؤ, as in "شيئين" and "يؤوون". One of them would be another word: "شين".
-const HAMZA_RUN_RX = /([\u064A\u0648])\1{2,}/g;
-// Where a number touches an Arabic word, as in "مقاس42". In Arabizi, as in "ch7al", a digit is a letter.
-const NUMBER_EDGE_RX = /(?<=(?=\p{L})\p{Script=Arabic})(?=[0-9])|(?<=[0-9])(?=(?=\p{L})\p{Script=Arabic})/gu;
 // Everything that is not a letter, combining mark, number or whitespace.
 const PUNCT_RX = /[^\p{L}\p{M}\p{N}\s]/gu;
 // Marks with no letter before them, such as the accent typed as an apostrophe in "l´adresse".
@@ -34,21 +28,23 @@ const STRAY_MARKS_RX = /(^|\s)\p{M}+/gu;
  * 3. Removes Arabic diacritics and Quranic marks, and tatweel U+0640.
  * 4. Folds alef variants أ إ آ ٱ to ا; ى to ي; ة to ه; ؤ to و; ئ to ي; and the letters that Persian, Urdu
  *    and Kurdish keyboards type in Arabic text: ی to ي; ک and ڪ to ك; and ھ ہ ۂ ۃ ە ۀ to ه.
- * 5. Leaves one of an Arabic letter that is repeated three times or more for emphasis: "السعررر". It leaves
- *    two where a ئ or ؤ is among them, as in "شيئين", which is a correct word.
- * 6. Turns Arabic-Indic (U+0660-U+0669) and Persian (U+06F0-U+06F9) digits into 0-9, and puts a space
- *    between a number and an Arabic word that touch: "مقاس42".
- * 7. Lower-cases (Latin letters and any other cased script).
- * 8. Replaces every other character that is not a letter, mark, number or whitespace
+ * 5. Turns Arabic-Indic (U+0660-U+0669) and Persian (U+06F0-U+06F9) digits into 0-9.
+ * 6. Lower-cases (Latin letters and any other cased script).
+ * 7. Replaces every other character that is not a letter, mark, number or whitespace
  *    (including Arabic ، ؛ ؟ and emoji) with a space.
- * 9. Collapses whitespace and trims.
+ * 8. Collapses whitespace and trims.
  *
  * The folds are lossy on purpose: they make "مرحبًا", "مرحبا" and "مَرحَبا" equal, and "فاتورة" equal
  * to "فاتوره". Do not use the result for display. A ء on the line stays, because without it a word can become
  * another. So "دواء" and "دوا", or "بطيء" and "بطئ", are two keywords.
  */
 export function normalizeArabic(text: string): string {
-  return String(text ?? '')
+  return normalize(text);
+}
+
+/** normalizeArabic, with a step of its own after the marks are gone and before ؤ and ئ look like و and ي. */
+function normalize(text: string, step: (letters: string) => string = (letters) => letters): string {
+  const letters = String(text ?? '')
     .replace(ISOLATED_MARKS_RX, '')
     .replace(EXCESS_MARKS_RX, '$1')
     .normalize('NFKC')
@@ -59,21 +55,48 @@ export function normalizeArabic(text: string): string {
     .replace(/\u0629/g, '\u0647')
     .replace(/\u06CC/g, '\u064A')
     .replace(/[\u06A9\u06AA]/g, '\u0643')
-    .replace(/[\u06BE\u06C0-\u06C3\u06D5]/g, '\u0647')
-    .replace(EMPHASIS_RX, '$1')
+    .replace(/[\u06BE\u06C0-\u06C3\u06D5]/g, '\u0647');
+  return step(letters)
     .replace(/\u0624/g, '\u0648')
     .replace(/\u0626/g, '\u064A')
-    .replace(HAMZA_RUN_RX, '$1$1')
     .replace(DIGIT_RX, (ch) => {
       const code = ch.charCodeAt(0);
       return String(code >= 0x06f0 ? code - 0x06f0 : code - 0x0660);
     })
-    .replace(NUMBER_EDGE_RX, ' ')
     .toLowerCase()
     .replace(PUNCT_RX, ' ')
     .replace(STRAY_MARKS_RX, '$1')
     .replace(/\s+/g, ' ')
     .trim();
+}
+
+// Three or more of the same letter are emphasis: "السعررر". Latin letters stay, because XXL and XXXL are two sizes.
+const EMPHASIS_RX = /((?=\p{L})\p{Script=Arabic})\1{2,}/gu;
+// A word that is only one letter keeps two of it, so that a laugh, "ههه", is not the هـ of a Hijri year.
+const LAUGH_RX = /(?<!\p{L})((?=\p{L})\p{Script=Arabic})\1{2,}(?!\p{L})/gu;
+// So does the ل of "الله", which would look like "آلة" (machine).
+const ALLAH_RX = /(?<!\u0644)\u0644{3,}(?=\u0647(?!\p{L}))/gu;
+// Where a number touches an Arabic word, as in "مقاس42". In Arabizi, as in "ch7al", a digit is a letter.
+const NUMBER_EDGE_RX = /(?<=(?=\p{L})\p{Script=Arabic})(?=[0-9])|(?<=[0-9])(?=(?=\p{L})\p{Script=Arabic})/gu;
+
+/**
+ * A text in every way it is compared: as written, and with one letter, or two, in place of three or more, because
+ * "ممممتاز" is a word with two م. A text that matches as written always matches.
+ */
+type Readings = readonly [string, string, string];
+
+function readingsOf(text: string): Readings {
+  const written = normalizeArabic(text);
+  if (!/(\p{L})\1\1/u.test(written)) return [written, written, written];
+  const calm = (left: string) => (letters: string) =>
+    letters.replace(LAUGH_RX, '$1$1').replace(ALLAH_RX, '\u0644\u0644').replace(EMPHASIS_RX, left);
+  return [written, normalize(text, calm('$1')), normalize(text, calm('$1$1'))];
+}
+
+/** The readings of a message. Only as written does a number stay part of the Arabic word it touches. */
+function readingsOfMessage(text: string): Readings {
+  const [written, one, two] = readingsOf(text);
+  return [written, one.replace(NUMBER_EDGE_RX, ' '), two.replace(NUMBER_EDGE_RX, ' ')];
 }
 
 export type KeywordMatchMode = 'word' | 'exact' | 'prefix';
@@ -119,15 +142,15 @@ const ATTACHED_CONJUNCTION_RX = /^\u0648?\u0641?$/;
 /** A keyword, prepared once for matching. */
 interface PreparedKeyword {
   raw: string;
-  normalized: string;
+  readings: Readings;
   /** Starts with the article ال. In أل, إل and آل the alef belongs to the word, as in آلة. */
   hasArticle: boolean;
 }
 
 function prepareKeyword(raw: string): PreparedKeyword {
-  const normalized = normalizeArabic(raw);
+  const readings = readingsOf(raw);
   const startsWithHamza = /^\P{L}*[\u0622\u0623\u0625]/u.test(String(raw).normalize('NFKC'));
-  return { raw, normalized, hasArticle: normalized.startsWith('\u0627\u0644') && !startsWithHamza };
+  return { raw, readings, hasArticle: readings[0].startsWith('\u0627\u0644') && !startsWithHamza };
 }
 
 /** Whether `word` is `keyword`, alone or with attached letters in front (see KeywordRule.attachedLetters). */
@@ -143,8 +166,7 @@ function isWordWithAttachedLetters(word: string, keyword: string, hasArticle: bo
 
 // Matching works on normalized strings split on single spaces, so the boundaries are spaces and
 // follow Unicode letters. No regex \b is used: it is ASCII-only and wrong for Arabic.
-function matchesNormalized(text: string, prepared: PreparedKeyword, mode: KeywordMatchMode, attachedLetters: boolean): boolean {
-  const keyword = prepared.normalized;
+function matchesNormalized(text: string, keyword: string, hasArticle: boolean, mode: KeywordMatchMode, attachedLetters: boolean): boolean {
   if (keyword === '') return false;
   if (attachedLetters) {
     const words = text.split(' ');
@@ -152,7 +174,7 @@ function matchesNormalized(text: string, prepared: PreparedKeyword, mode: Keywor
     const lastStart = mode === 'word' ? words.length - rest.length - 1 : 0;
     if (mode === 'exact' && words.length !== rest.length + 1) return false;
     for (let i = 0; i <= lastStart; i++) {
-      if (!isWordWithAttachedLetters(words[i] ?? '', first, prepared.hasArticle)) continue;
+      if (!isWordWithAttachedLetters(words[i] ?? '', first, hasArticle)) continue;
       if (rest.every((word, j) => words[i + 1 + j] === word)) return true;
     }
     return false;
@@ -167,18 +189,27 @@ function matchesNormalized(text: string, prepared: PreparedKeyword, mode: Keywor
   }
 }
 
+function matches(message: Readings, { readings, hasArticle }: PreparedKeyword, mode: KeywordMatchMode, attachedLetters: boolean): boolean {
+  const as = (i: 0 | 1 | 2): boolean => matchesNormalized(message[i], readings[i], hasArticle, mode, attachedLetters);
+  const isNew = (i: 1 | 2): boolean => message[i] !== message[0] || readings[i] !== readings[0];
+  return as(0) || (isNew(1) && as(1)) || (isNew(2) && as(2));
+}
+
 /**
  * Returns the first rule (in array order) with a keyword that matches the text, after both sides
  * go through normalizeArabic, with the keyword that matched. Keywords that are empty after
  * normalization never match. Use createKeywordRouter to validate rules once.
+ *
+ * Two habits of chat do not hide a keyword: an Arabic letter repeated three times or more for emphasis
+ * ("السعررر"), and a number written against an Arabic word ("مقاس42").
  */
 export function matchKeywords(text: string, rules: KeywordRule[]): KeywordMatch | undefined {
-  const normalized = normalizeArabic(text);
+  const message = readingsOfMessage(text);
   for (const rule of rules) {
     const mode = rule.match ?? 'word';
     const attachedLetters = rule.attachedLetters === true;
     for (const keyword of rule.keywords) {
-      if (matchesNormalized(normalized, prepareKeyword(keyword), mode, attachedLetters)) return { rule, keyword };
+      if (matches(message, prepareKeyword(keyword), mode, attachedLetters)) return { rule, keyword };
     }
   }
   return undefined;
@@ -219,8 +250,8 @@ export function createKeywordRouter(rules: KeywordRule[]): (text: string) => Key
       continue;
     }
     const keywords = Array.from(rule.keywords, prepareKeyword);
-    for (const { raw, normalized } of keywords) {
-      if (normalized === '') problems.push(`${label}: keyword "${String(raw)}" is empty after normalization`);
+    for (const { raw, readings } of keywords) {
+      if (readings[0] === '') problems.push(`${label}: keyword "${String(raw)}" is empty after normalization`);
     }
     compiled.push({ rule, mode, attachedLetters: rule.attachedLetters === true, keywords });
   }
@@ -228,10 +259,10 @@ export function createKeywordRouter(rules: KeywordRule[]): (text: string) => Key
     throw new ConfigurationError(`Invalid keyword rules: ${problems.join('; ')}`);
   }
   return (text: string): KeywordMatch | undefined => {
-    const normalized = normalizeArabic(text);
+    const message = readingsOfMessage(text);
     for (const { rule, mode, attachedLetters, keywords } of compiled) {
       for (const keyword of keywords) {
-        if (matchesNormalized(normalized, keyword, mode, attachedLetters)) return { rule, keyword: keyword.raw };
+        if (matches(message, keyword, mode, attachedLetters)) return { rule, keyword: keyword.raw };
       }
     }
     return undefined;

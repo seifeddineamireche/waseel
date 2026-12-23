@@ -290,6 +290,19 @@ test('parseWebhook skips a message without id or with a bad timestamp, and keeps
   assert.equal(events.skipped.length, 3);
 });
 
+test('parseWebhook reports lists of the wrong kind, items that are not objects, and a change without a field', () => {
+  const events = parseWebhook(envelope({ messages: {}, statuses: 'x', errors: [null, { code: 1 }] }));
+  assert.deepEqual(events.skipped, [
+    { path: 'entry[0].changes[0].value.messages', reason: 'messages is not an array' },
+    { path: 'entry[0].changes[0].value.statuses', reason: 'statuses is not an array' },
+    { path: 'entry[0].changes[0].value.errors[0]', reason: 'item is not an object' }
+  ]);
+  assert.equal(events.errors.length, 1);
+  assert.deepEqual(parseWebhook(envelope({ messages: null })).skipped, []);
+  const noField = parseWebhook({ object: 'whatsapp_business_account', entry: [{ changes: [{ value: { messages: [] } }] }] });
+  assert.deepEqual(noField.skipped, [{ path: 'entry[0].changes[0]', reason: 'change has no field' }]);
+});
+
 test('parseWebhook does not read from the prototype chain or pollute it', () => {
   const body = '{"object":"whatsapp_business_account","__proto__":{"polluted":true},"entry":[{"changes":[{"field":"messages","value":{"__proto__":{"messages":[{"id":"x"}]},"metadata":{"__proto__":{"phone_number_id":"evil"}}}}]}]}';
   const events = parseWebhook(JSON.parse(body));
@@ -589,7 +602,125 @@ test('a message from a user without a phone number keeps userId and matches the 
   assert.equal(m.contactName, 'Pablo');
 });
 
+test('the user id decides which contact a message belongs to, and the username is read', () => {
+  // Two people whose phone number and WhatsApp id differ: matching by number alone would mix them up.
+  const payload = envelope({
+    contacts: [
+      { profile: { name: 'Amina' }, wa_id: '5521987654321', user_id: 'BR.1' },
+      { profile: { name: 'Bruno', username: 'bruno' }, wa_id: '552187654321', user_id: 'BR.2' }
+    ],
+    messages: [
+      { from: '5521987654321', from_user_id: 'BR.2', id: 'wamid.1', timestamp: '1504902988', type: 'text', text: { body: 'oi' } }
+    ]
+  });
+  const m = only(parseWebhook(payload));
+  assert.deepEqual([m.contactName, m.username, m.waId], ['Bruno', 'bruno', '552187654321']);
+});
+
+test('the only contact of the only message is its sender, even when from and wa_id differ', () => {
+  // https://developers.facebook.com/documentation/business-messaging/whatsapp/get-started
+  const contact = { profile: { name: 'Jessica Laverdetman' }, wa_id: '13557825698' };
+  const message = { from: '17863559966', id: 'wamid.1', timestamp: '1758254144', type: 'text', text: { body: 'Hi!' } };
+  const m = only(parseWebhook(envelope({ contacts: [contact], messages: [message] })));
+  assert.deepEqual([m.contactName, m.from, m.waId], ['Jessica Laverdetman', '17863559966', '13557825698']);
+
+  const names = (value: Record<string, unknown>): (string | undefined)[] =>
+    parseWebhook(envelope(value)).messages.map((x) => x.contactName);
+  assert.deepEqual(names({ contacts: [contact], messages: [message, { ...message, id: 'wamid.2' }] }), [undefined, undefined]);
+  assert.deepEqual(names({ contacts: [contact, { profile: { name: 'B' } }], messages: [message] }), [undefined]);
+  assert.deepEqual(names({ contacts: [{ ...contact, user_id: 'US.1' }], messages: [{ ...message, from_user_id: 'US.2' }] }), [undefined]);
+});
+
+test('a message written in a group has the group id', () => {
+  // https://developers.facebook.com/documentation/business-messaging/whatsapp/webhooks/reference/messages/group
+  const groupId = 'HBgLMTY1MDM4Nzk0MzkVAgASGBQzQTRBNjU5OUFFRTAzODEwMTQ0RgA';
+  const inGroup = only(parseWebhook(incoming({ group_id: groupId, type: 'text', text: { body: 'What does everyone think?' } })));
+  assert.equal(inGroup.groupId, groupId);
+  assert.equal(inGroup.from, USER);
+  assert.equal(only(parseWebhook(incoming({ type: 'text', text: { body: 'Hi' } }))).groupId, undefined);
+});
+
+test('forwarded messages, an ad referral and a product enquiry are read from any type', () => {
+  // https://developers.facebook.com/documentation/business-messaging/whatsapp/webhooks/reference/messages/text
+  const read = (extra: Record<string, unknown>): IncomingMessage =>
+    only(parseWebhook(incoming({ type: 'image', image: { id: '1' }, ...extra })));
+  const flags = (context: unknown): boolean[] => [read({ context }).forwarded, read({ context }).frequentlyForwarded];
+  assert.deepEqual(flags({ forwarded: true }), [true, false]);
+  assert.deepEqual(flags({ frequently_forwarded: true }), [true, true]);
+  assert.deepEqual(flags({ forwarded: 'yes' }), [false, false]);
+  assert.deepEqual(flags(undefined), [false, false]);
+
+  const ad = read({
+    referral: {
+      source_url: 'https://fb.me/3cr4Wqqkv',
+      source_id: '120226305854810726',
+      source_type: 'ad',
+      body: 'Summer Succulents are here!',
+      headline: 'Chat with us',
+      media_type: 'image',
+      image_url: 'https://scontent.xx.fbcdn.net/v/t45.1...',
+      ctwa_clid: 'Aff-n8ZTODiE79d22KtAwQKj9e',
+      welcome_message: { text: 'Hi there! Let us know how we can help!' }
+    }
+  });
+  assert.deepEqual(ad.referral, {
+    sourceType: 'ad',
+    sourceId: '120226305854810726',
+    sourceUrl: 'https://fb.me/3cr4Wqqkv',
+    headline: 'Chat with us',
+    body: 'Summer Succulents are here!',
+    mediaType: 'image',
+    imageUrl: 'https://scontent.xx.fbcdn.net/v/t45.1...',
+    videoUrl: undefined,
+    thumbnailUrl: undefined,
+    ctwaClid: 'Aff-n8ZTODiE79d22KtAwQKj9e',
+    welcomeText: 'Hi there! Let us know how we can help!'
+  });
+  const video = read({ referral: { media_type: 'video', video_url: 'https://v.test/1', thumbnail_url: 'https://v.test/2' } });
+  assert.deepEqual([video.referral?.videoUrl, video.referral?.thumbnailUrl], ['https://v.test/1', 'https://v.test/2']);
+
+  const enquiry = read({
+    context: { from: DISPLAY, id: 'wamid.P', referred_product: { catalog_id: '194836987003835', product_retailer_id: 'di9ozbzfi4' } }
+  });
+  assert.deepEqual(enquiry.referredProduct, { catalogId: '194836987003835', productRetailerId: 'di9ozbzfi4' });
+  assert.equal(enquiry.replyTo, 'wamid.P');
+  assert.deepEqual([read({}).referral, read({}).referredProduct], [undefined, undefined]);
+});
+
+test('an order without a list of items is unsupported, not an empty order', () => {
+  for (const items of [undefined, { product_retailer_id: 'x' }]) {
+    const m = pick(only(parseWebhook(incoming({ type: 'order', order: { catalog_id: '1', product_items: items } }))), 'unsupported');
+    assert.equal(m.originalType, 'order');
+  }
+});
+
 // ---- parseWebhook: statuses and errors ------------------------------------------------------
+
+test('group statuses say which participant they are about', () => {
+  // https://developers.facebook.com/documentation/business-messaging/whatsapp/groups/webhooks
+  const shared = { id: 'wamid.G', status: 'read', timestamp: '1750000000', recipient_id: 'GROUP', recipient_type: 'group' };
+  const events = parseWebhook(
+    envelope({
+      statuses: [
+        {
+          ...shared,
+          recipient_participant_id: '16505551234',
+          recipient_participant_user_id: 'US.1',
+          conversation: { id: 'C', pricing: { billable: false, type: 'free_group_customer_service', category: 'group_service', subtype: 'free_tier' } }
+        },
+        { ...shared, recipient_participant_user_id: 'US.2' }
+      ]
+    })
+  );
+  assert.deepEqual(
+    events.statuses.map((s) => [s.recipientType, s.recipientId, s.participantId, s.participantUserId]),
+    [['group', 'GROUP', '16505551234', 'US.1'], ['group', 'GROUP', undefined, 'US.2']]
+  );
+  // Meta's example of a status for several participants nests `pricing` in `conversation`.
+  assert.equal(events.statuses[0]?.pricing?.subtype, 'free_tier');
+  const person = parseWebhook(status({ status: 'read' })).statuses[0];
+  assert.deepEqual([person?.recipientType, person?.participantId, person?.participantUserId], [undefined, undefined, undefined]);
+});
 
 test('status sent with conversation and pricing', () => {
   const events = parseWebhook(
@@ -608,7 +739,7 @@ test('status sent with conversation and pricing', () => {
   assert.equal(s.timestamp.getTime(), 1750000000 * 1000);
   assert.equal(s.conversation?.originType, 'marketing');
   assert.equal(s.conversation?.expiresAt?.getTime(), 1750086400 * 1000);
-  assert.deepEqual(s.pricing, { billable: true, pricingModel: 'PMP', type: undefined, category: 'marketing' });
+  assert.deepEqual(s.pricing, { billable: true, pricingModel: 'PMP', type: undefined, category: 'marketing', subtype: undefined });
   assert.equal(s.errors, undefined);
 });
 

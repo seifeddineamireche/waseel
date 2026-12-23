@@ -86,7 +86,7 @@ const MAX_BODY_BYTES = 4 * 1024 * 1024; // Meta's webhooks can be up to 3 MB
 const seen = new Set<string>(); // use a shared store with an expiry in production
 
 async function handleMessage(message: IncomingMessage): Promise<void> {
-  if (message.type !== 'text' || message.from === undefined) return;
+  if (message.type !== 'text' || message.from === undefined || message.groupId !== undefined) return;
   const hit = route(message.body);
   if (hit?.rule.id === 'hours') await client.sendText(message.from, 'نفتح من 9 إلى 5');
 }
@@ -127,9 +127,9 @@ createServer(async (req, res) => {
 }).listen(3000);
 ```
 
-Keep the `try` and the size limit in your own server: an error that escapes an async handler stops the process, and anyone can call this URL, because the signature can only be checked once the body has been read. After a 200, Meta does not send the webhook again, so hand the work to a queue if you cannot afford to lose a message.
+Keep the `try` and the size limit in your own server: an error that escapes an async handler stops the process, and anyone can call this URL, because the signature can only be checked once the body has been read. After a 200, do not count on Meta sending the webhook again: hand the work to a queue if you cannot afford to lose a message.
 
-`message.from` is the sender's `wa_id`, which `sendText` accepts as it is. It can be missing for users who chose a WhatsApp username, so check it first.
+`message.from` is the sender's phone number, which `sendText` accepts as it is. It can be missing for users who chose a WhatsApp username, so check it first. To recognize a person, use `message.userId`, as Meta advises: it is there with or without a phone number. A message with a `groupId` was written in a group, and `from` is the person who wrote it, so replying to `from` would answer them privately.
 
 ## Sending messages
 
@@ -168,8 +168,8 @@ await client.markAsRead(incomingMessageId, { typingIndicator: true });
 ## Webhooks
 
 Meta calls your webhook URL in two ways:
-- once with GET, to verify it;
-- then with POST, for every event.
+- with GET, to verify it, each time you save the callback URL or the verify token;
+- with POST, for every event.
 
 - **`verifySubscription(query, verifyToken)`** checks `hub.mode` and `hub.verify_token` in constant time, and returns `hub.challenge` for you to send back.
 - **`verifyWebhook({ body, headers }, appSecret)`** checks `X-Hub-Signature-256`, which is `sha256=` followed by the HMAC-SHA256 of the raw body, keyed with your app secret. It checks this **before** it parses anything. A bad or missing signature throws `WebhookVerificationError`.
@@ -185,9 +185,12 @@ Meta calls your webhook URL in two ways:
   - button (a template quick reply);
   - reaction, order, system;
   - `unsupported`, for an unknown or malformed type, with its raw object. This never throws.
-- **Statuses:** `events.statuses` holds `sent`, `delivered`, `read` and `failed`, or any other status string kept as it is. Each status includes `errors`, `conversation` and `pricing` when Meta sends them. `events.errors` holds errors at the webhook level.
+
+  Any of them can also say where it came from: `replyTo` (the message it answers), `groupId`, `forwarded`, `referral` (a Click to WhatsApp ad, with its click id) and `referredProduct` (a catalog product).
+- **Statuses:** `events.statuses` holds `sent`, `delivered`, `read`, `played` (a voice message) and `failed`, or any other status string kept as it is. Each status includes `errors`, `conversation` and `pricing` when Meta sends them. Statuses can arrive late or out of order: keep the one furthest along, never replace `failed` with a late `sent`, and expect a `read` without a `delivered`. `events.errors` holds errors at the webhook level.
 - **Skipped items:** items that cannot be used, such as one with no id or a bad timestamp, are listed in `events.skipped` instead of crashing the parser.
-- **Duplicates:** a webhook can arrive more than once. Deduplicate messages by `id`, and statuses by `id` plus `status`. Answer 200 quickly and do the work afterwards.
+- **Duplicates:** a webhook can arrive more than once, and Meta retries for up to 7 days. Deduplicate messages by `id`, and statuses by `id` plus `status`, plus `participantUserId` for a message sent to a group. Answer 200 quickly and do the work afterwards.
+- **Other webhook fields:** only the `messages` field is parsed. If you subscribe to others, such as `message_template_status_update` or `user_preferences`, they give empty results: check them with `verifySignature()` and read the body yourself.
 
 ## The 24-hour window and templates
 
@@ -221,7 +224,7 @@ All extend `WaseelError`. waseel never returns a fake result: when something is 
 - The webhook check fails closed: a blank app secret or verify token throws `ConfigurationError`, and a missing, malformed or wrong signature is rejected.
 - Verify the signature on the raw body, then parse that same body. Never parse and re-serialize first.
 - The access token is sent only to the Graph API host, or the `baseUrl` you set. Redirects are not followed. Never log the token, and do not log `WhatsAppApiError.body` blindly, since it can contain phone numbers.
-- Webhooks can arrive more than once. Deduplicate by message id before you act.
+- Webhooks can arrive more than once. Deduplicate before you act (see [Webhooks](#webhooks)).
 - Keep the access token and app secret on your server. See [SECURITY.md](SECURITY.md) to report a vulnerability.
 
 ## Limits

@@ -13,8 +13,10 @@ import type { HeadersSource, RawBody, ValueReader } from './http.js';
  *   and the per-type pages below it (status, errors, interactive, reaction, location, contacts,
  *   button, order, system, unsupported, image, audio, document, sticker, video).
  *
- * A webhook can be delivered more than once. Deduplicate incoming messages by `id` and statuses
- * by `id` plus `status` before acting on them.
+ * A webhook can be delivered more than once. Deduplicate incoming messages by `id`, and statuses by
+ * `id`, `status` and, for a message sent to a group, the participant (all of them share one `id`).
+ * Webhooks can also arrive late or out of order:
+ * https://developers.facebook.com/documentation/business-messaging/whatsapp/webhooks/overview
  */
 
 // ---------------------------------------------------------------------------------------------
@@ -39,17 +41,53 @@ export interface WebhookErrorEvent extends WebhookErrorDetail {
   raw: unknown;
 }
 
+/**
+ * The Click to WhatsApp ad that a message came from (`referral`).
+ * https://developers.facebook.com/documentation/business-messaging/whatsapp/webhooks/reference/messages/text
+ */
+export interface AdReferral {
+  /** `ad`. Meta's payload schema also lists `post`. */
+  sourceType: string | undefined;
+  /** The ad id. */
+  sourceId: string | undefined;
+  sourceUrl: string | undefined;
+  headline: string | undefined;
+  /** The primary text of the ad. */
+  body: string | undefined;
+  /** `image` or `video`. */
+  mediaType: string | undefined;
+  imageUrl: string | undefined;
+  videoUrl: string | undefined;
+  thumbnailUrl: string | undefined;
+  /** The ad click id (`ctwa_clid`). Meta leaves it out for ads in WhatsApp Status. */
+  ctwaClid: string | undefined;
+  /** The greeting of the ad (`welcome_message.text`). */
+  welcomeText: string | undefined;
+}
+
 /** Fields shared by every incoming message. */
 export interface IncomingMessageBase {
   /** Message id (wamid). Use it to deduplicate: a webhook can arrive more than once. */
   id: string;
   /**
-   * Sender wa_id (phone number without plus). Undefined when the user has a username and the
-   * phone number is not shared; see `userId`.
+   * Phone number of the sender, as received (digits, with no plus sign in Meta's examples).
+   * Undefined when the user has a username and the phone number is not shared; see `userId`.
+   * In a group it is the participant who wrote the message; see `groupId`.
    */
   from: string | undefined;
-  /** Business-scoped user id (`from_user_id`), when present. */
+  /** Business-scoped user id (`from_user_id`). Meta advises identifying users by this id. */
   userId: string | undefined;
+  /**
+   * WhatsApp id (`wa_id`) of the matching entry of `contacts`. Meta notes that it may differ from the
+   * phone number in `from`.
+   */
+  waId: string | undefined;
+  /**
+   * Id of the group the message was written in (`group_id`), undefined in a private chat. Sending to
+   * `from` then answers that person privately, not the group.
+   * https://developers.facebook.com/documentation/business-messaging/whatsapp/groups/groups-messaging
+   */
+  groupId: string | undefined;
   /** From the Unix-seconds `timestamp` string. */
   timestamp: Date;
   /** `metadata.phone_number_id` of the business number that received the message ('' if absent). */
@@ -58,8 +96,18 @@ export interface IncomingMessageBase {
   displayPhoneNumber: string;
   /** `profile.name` of the matching entry of `contacts`. */
   contactName: string | undefined;
+  /** `profile.username` of that entry, for a user who has a username. */
+  username: string | undefined;
   /** `context.id`: the message this one replies to or answers (interactive replies, quick replies). */
   replyTo: string | undefined;
+  /** True when the user forwarded this message (`context.forwarded` or `context.frequently_forwarded`). */
+  forwarded: boolean;
+  /** True when it was forwarded more than 5 times (`context.frequently_forwarded`). */
+  frequentlyForwarded: boolean;
+  /** The catalog product the user asks about with a "Message business" button (`context.referred_product`). */
+  referredProduct: { catalogId: string | undefined; productRetailerId: string | undefined } | undefined;
+  /** The ad the user came from, when the message was sent from a Click to WhatsApp ad. */
+  referral: AdReferral | undefined;
   /** The message object exactly as received. */
   raw: unknown;
 }
@@ -71,7 +119,7 @@ export interface IncomingTextMessage extends IncomingMessageBase {
 
 /** Fields of the image, video, audio, document and sticker objects. */
 export interface IncomingMediaFields {
-  /** Media id. Download needs a separate call, which this library does not make. */
+  /** Media id. Meta deletes ids of incoming media after 7 days. */
   mediaId: string;
   mimeType: string | undefined;
   sha256: string | undefined;
@@ -79,7 +127,11 @@ export interface IncomingMediaFields {
   caption: string | undefined;
   /** Document only. */
   filename: string | undefined;
-  /** The `url` field, which Meta is rolling out gradually; often undefined. */
+  /**
+   * Download address (`url`). It may be missing, needs the access token, and works for 5 minutes only,
+   * so keep `mediaId` to get a new one.
+   * https://developers.facebook.com/documentation/business-messaging/whatsapp/business-phone-numbers/media
+   */
   url: string | undefined;
 }
 
@@ -175,7 +227,10 @@ export interface IncomingSystemMessage extends IncomingMessageBase {
  */
 export interface IncomingUnsupportedMessage extends IncomingMessageBase {
   type: 'unsupported';
-  /** The original `type` string (for an `unsupported` message, `unsupported.type`). */
+  /**
+   * The original `type` string. For an `interactive` message it is `interactive.type`, such as
+   * `nfm_reply`, and for an `unsupported` message `unsupported.type`, when the payload has them.
+   */
   originalType: string | undefined;
   errors: WebhookErrorDetail[];
 }
@@ -198,13 +253,30 @@ export type IncomingMessage =
 
 /** A status of a message the business sent. */
 export interface MessageStatusEvent {
-  /** Id of the outbound message. A webhook can repeat; dedupe by `id` and `status`. */
+  /**
+   * Id of the outbound message. A webhook can repeat, so deduplicate by `id` and `status`, and for a
+   * message sent to a group also by participant (`participantUserId`, or `participantId`).
+   */
   id: string;
-  /** Recipient phone number (or group id). Undefined when sent to a user id with no phone available. */
+  /**
+   * Recipient phone number, or the group id when `recipientType` is `group`. Undefined when the
+   * message was sent to a user id and the phone number is not available.
+   */
   recipientId: string | undefined;
   recipientUserId: string | undefined;
-  /** `sent`, `delivered`, `read`, `failed`, `played`, or another string kept as received. */
+  /** `group` for a message sent to a group. Meta leaves it out for a person. */
+  recipientType: string | undefined;
+  /** For a group message, the phone number of the participant this status is about. */
+  participantId: string | undefined;
+  /** For a group message, the user id of that participant. */
+  participantUserId: string | undefined;
+  /**
+   * `sent`, `delivered`, `read`, `played` (a voice message), `failed`, or another string kept as
+   * received. Statuses can arrive out of order: keep the one furthest along, and never replace
+   * `failed` with a late `sent`. `read` can arrive without a `delivered` before it.
+   */
   status: string;
+  /** One-second resolution, so it cannot order two statuses on its own. */
   timestamp: Date;
   /** Present on `failed`. */
   errors: WebhookErrorDetail[] | undefined;
@@ -215,10 +287,13 @@ export interface MessageStatusEvent {
   /** `pricing`, when the payload has it. */
   pricing:
     | {
+        /** Meta plans to deprecate this one; `type` and `category` together say the same. */
         billable: boolean | undefined;
         pricingModel: string | undefined;
         type: string | undefined;
         category: string | undefined;
+        /** Why a service message is free: `free_tier` or `paid_exempt`. */
+        subtype: string | undefined;
       }
     | undefined;
   /** `biz_opaque_callback_data`, when it was set on the send request. */
@@ -280,14 +355,17 @@ function epoch(v: unknown): Date | undefined {
   return Number.isNaN(d.getTime()) ? undefined : d;
 }
 
-function errorDetails(v: unknown): WebhookErrorDetail[] {
-  return recs(v).map((e) => ({
+function errorDetail(e: Rec): WebhookErrorDetail {
+  return {
     code: num(get(e, 'code')),
     title: str(get(e, 'title')),
     message: str(get(e, 'message')),
     details: str(get(sub(e, 'error_data') ?? {}, 'details')),
     href: str(get(e, 'href'))
-  }));
+  };
+}
+function errorDetails(v: unknown): WebhookErrorDetail[] {
+  return recs(v).map(errorDetail);
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -300,6 +378,36 @@ interface ValueContext {
   /** Contacts indexed once per value, so lookups stay linear on a large payload. */
   byWaId: Map<string, Rec>;
   byUserId: Map<string, Rec>;
+  /** The only contact, when the value has one contact and one message. */
+  onlyContact: Rec | undefined;
+}
+
+/** The entry of `contacts` that describes the sender. */
+function senderContact(from: string | undefined, userId: string | undefined, ctx: ValueContext): Rec | undefined {
+  const known =
+    (userId !== undefined ? ctx.byUserId.get(userId) : undefined) ??
+    (from !== undefined ? ctx.byWaId.get(from) : undefined);
+  if (known || !ctx.onlyContact) return known;
+  // `from` and `wa_id` may differ, as in the payload of Meta's get-started page, and that payload has no
+  // user ids. With one contact and one message there is no doubt, unless both have a user id.
+  const other = str(get(ctx.onlyContact, 'user_id'));
+  return userId !== undefined && other !== undefined ? undefined : ctx.onlyContact;
+}
+
+function adReferral(r: Rec): AdReferral {
+  return {
+    sourceType: str(get(r, 'source_type')),
+    sourceId: str(get(r, 'source_id')),
+    sourceUrl: str(get(r, 'source_url')),
+    headline: str(get(r, 'headline')),
+    body: str(get(r, 'body')),
+    mediaType: str(get(r, 'media_type')),
+    imageUrl: str(get(r, 'image_url')),
+    videoUrl: str(get(r, 'video_url')),
+    thumbnailUrl: str(get(r, 'thumbnail_url')),
+    ctwaClid: str(get(r, 'ctwa_clid')),
+    welcomeText: str(get(sub(r, 'welcome_message') ?? {}, 'text'))
+  };
 }
 
 function unsupported(base: IncomingMessageBase, m: Rec, originalType: string | undefined): IncomingUnsupportedMessage {
@@ -346,19 +454,31 @@ function parseMessage(m: Rec, ctx: ValueContext): IncomingMessage | string {
   if (timestamp === undefined) return 'message has no valid timestamp';
   const from = str(get(m, 'from'));
   const userId = str(get(m, 'from_user_id'));
-  const contact =
-    (from !== undefined ? ctx.byWaId.get(from) : undefined) ??
-    (userId !== undefined ? ctx.byUserId.get(userId) : undefined);
-  const profile = contact ? sub(contact, 'profile') : undefined;
+  const contact = senderContact(from, userId, ctx) ?? {};
+  const profile = sub(contact, 'profile') ?? {};
+  const context = sub(m, 'context') ?? {};
+  const product = sub(context, 'referred_product');
+  const referral = sub(m, 'referral');
+  const frequentlyForwarded = get(context, 'frequently_forwarded') === true;
   const base: IncomingMessageBase = {
     id,
     from,
     userId,
+    waId: str(get(contact, 'wa_id')),
+    groupId: str(get(m, 'group_id')),
     timestamp,
     phoneNumberId: ctx.phoneNumberId,
     displayPhoneNumber: ctx.displayPhoneNumber,
-    contactName: profile ? str(get(profile, 'name')) : undefined,
-    replyTo: str(get(sub(m, 'context') ?? {}, 'id')),
+    contactName: str(get(profile, 'name')),
+    username: str(get(profile, 'username')),
+    replyTo: str(get(context, 'id')),
+    forwarded: frequentlyForwarded || get(context, 'forwarded') === true,
+    frequentlyForwarded,
+    referredProduct: product && {
+      catalogId: str(get(product, 'catalog_id')),
+      productRetailerId: str(get(product, 'product_retailer_id'))
+    },
+    referral: referral && adReferral(referral),
     raw: m
   };
   const typeName = str(get(m, 'type'));
@@ -437,13 +557,15 @@ function parseMessage(m: Rec, ctx: ValueContext): IncomingMessage | string {
     }
     case 'order': {
       const o = sub(m, 'order');
-      if (!o) return unsupported(base, m, typeName);
+      const items = o ? get(o, 'product_items') : undefined;
+      // An order that lost its items must not look like an empty one.
+      if (!o || !Array.isArray(items)) return unsupported(base, m, typeName);
       return {
         ...base,
         type: 'order',
         catalogId: str(get(o, 'catalog_id')),
         text: str(get(o, 'text')),
-        items: recs(get(o, 'product_items')).map((p) => ({
+        items: recs(items).map((p) => ({
           productRetailerId: str(get(p, 'product_retailer_id')),
           quantity: num(get(p, 'quantity')),
           itemPrice: num(get(p, 'item_price')),
@@ -482,11 +604,15 @@ function parseStatus(s: Rec, ctx: ValueContext): MessageStatusEvent | string {
   if (timestamp === undefined) return 'status has no valid timestamp';
   const conv = sub(s, 'conversation');
   const origin = conv ? sub(conv, 'origin') : undefined;
-  const pricing = sub(s, 'pricing');
+  // Meta's examples of group statuses that cover several participants put `pricing` in `conversation`.
+  const pricing = sub(s, 'pricing') ?? (conv ? sub(conv, 'pricing') : undefined);
   return {
     id,
     recipientId: str(get(s, 'recipient_id')),
     recipientUserId: str(get(s, 'recipient_user_id')),
+    recipientType: str(get(s, 'recipient_type')),
+    participantId: str(get(s, 'recipient_participant_id')),
+    participantUserId: str(get(s, 'recipient_participant_user_id')),
     status,
     timestamp,
     errors: Array.isArray(get(s, 'errors')) ? errorDetails(get(s, 'errors')) : undefined,
@@ -502,7 +628,8 @@ function parseStatus(s: Rec, ctx: ValueContext): MessageStatusEvent | string {
           billable: bool(get(pricing, 'billable')),
           pricingModel: str(get(pricing, 'pricing_model')),
           type: str(get(pricing, 'type')),
-          category: str(get(pricing, 'category'))
+          category: str(get(pricing, 'category')),
+          subtype: str(get(pricing, 'subtype'))
         }
       : undefined,
     callbackData: str(get(s, 'biz_opaque_callback_data')),
@@ -522,9 +649,10 @@ function parseStatus(s: Rec, ctx: ValueContext): MessageStatusEvent | string {
  *   `whatsapp_business_account`.
  * - Never throws on anything else: a malformed entry, change or item is left out and listed in
  *   `skipped`; an unknown or malformed message type becomes an `unsupported` message.
- * - Changes with a `field` other than `messages` are ignored.
+ * - Changes with a `field` other than `messages`, such as `message_template_status_update`, are ignored
+ *   and not listed in `skipped`. For those use `verifySignature` and read the raw body yourself.
  * - This does not check a signature. Use `verifyWebhook` for a raw request. A webhook can arrive
- *   more than once, so deduplicate by message id.
+ *   more than once: see `IncomingMessageBase.id` and `MessageStatusEvent.id` for the keys to use.
  */
 export function parseWebhook(payload: unknown): WebhookEvents {
   if (!isRec(payload) || get(payload, 'object') !== 'whatsapp_business_account') {
@@ -552,16 +680,20 @@ export function parseWebhook(payload: unknown): WebhookEvents {
         out.skipped.push({ path, reason: 'change is not an object' });
         return;
       }
-      if (get(change, 'field') !== 'messages') return;
+      const field = get(change, 'field');
+      if (typeof field !== 'string') out.skipped.push({ path, reason: 'change has no field' });
+      if (field !== 'messages') return;
       const value = sub(change, 'value');
       if (!value) {
         out.skipped.push({ path: `${path}.value`, reason: 'value is not an object' });
         return;
       }
       const metadata = sub(value, 'metadata');
+      const messages = get(value, 'messages');
+      const contacts = recs(get(value, 'contacts'));
       const byWaId = new Map<string, Rec>();
       const byUserId = new Map<string, Rec>();
-      for (const c of recs(get(value, 'contacts'))) {
+      for (const c of contacts) {
         const w = str(get(c, 'wa_id'));
         const u = str(get(c, 'user_id'));
         if (w !== undefined && !byWaId.has(w)) byWaId.set(w, c);
@@ -571,40 +703,31 @@ export function parseWebhook(payload: unknown): WebhookEvents {
         phoneNumberId: (metadata ? str(get(metadata, 'phone_number_id')) : undefined) ?? '',
         displayPhoneNumber: (metadata ? str(get(metadata, 'display_phone_number')) : undefined) ?? '',
         byWaId,
-        byUserId
+        byUserId,
+        onlyContact: contacts.length === 1 && Array.isArray(messages) && messages.length === 1 ? contacts[0] : undefined
       };
-      const messages = get(value, 'messages');
-      if (Array.isArray(messages)) {
-        messages.forEach((m: unknown, mi) => {
-          const mpath = `${path}.value.messages[${mi}]`;
-          if (!isRec(m)) {
-            out.skipped.push({ path: mpath, reason: 'message is not an object' });
-            return;
-          }
-          const parsed = parseMessage(m, ctx);
-          if (typeof parsed === 'string') out.skipped.push({ path: mpath, reason: parsed });
-          else out.messages.push(parsed);
-        });
-      }
-      const statuses = get(value, 'statuses');
-      if (Array.isArray(statuses)) {
-        statuses.forEach((s: unknown, si) => {
-          const spath = `${path}.value.statuses[${si}]`;
-          if (!isRec(s)) {
-            out.skipped.push({ path: spath, reason: 'status is not an object' });
-            return;
-          }
-          const parsed = parseStatus(s, ctx);
-          if (typeof parsed === 'string') out.skipped.push({ path: spath, reason: parsed });
-          else out.statuses.push(parsed);
-        });
-      }
-      for (const e of recs(get(value, 'errors'))) {
-        const [detail] = errorDetails([e]);
-        if (detail) {
-          out.errors.push({ ...detail, phoneNumberId: ctx.phoneNumberId, displayPhoneNumber: ctx.displayPhoneNumber, raw: e });
+      /** Parses each item of one list. `parse` returns the event, or the reason it cannot be used. */
+      const collect = <T>(name: string, list: unknown, into: T[], parse: (item: Rec) => T | string): void => {
+        if (list === undefined || list === null) return;
+        const listPath = `${path}.value.${name}`;
+        if (!Array.isArray(list)) {
+          out.skipped.push({ path: listPath, reason: `${name} is not an array` });
+          return;
         }
-      }
+        list.forEach((item: unknown, i) => {
+          const parsed = isRec(item) ? parse(item) : 'item is not an object';
+          if (typeof parsed === 'string') out.skipped.push({ path: `${listPath}[${i}]`, reason: parsed });
+          else into.push(parsed);
+        });
+      };
+      collect('messages', messages, out.messages, (m) => parseMessage(m, ctx));
+      collect('statuses', get(value, 'statuses'), out.statuses, (s) => parseStatus(s, ctx));
+      collect('errors', get(value, 'errors'), out.errors, (e) => ({
+        ...errorDetail(e),
+        phoneNumberId: ctx.phoneNumberId,
+        displayPhoneNumber: ctx.displayPhoneNumber,
+        raw: e
+      }));
     });
   });
   return out;
@@ -688,7 +811,8 @@ export function verifySignature(rawBody: RawBody, signatureHeader: string | unde
  * raw text or bytes, a body that is not JSON, or a payload that is not a WhatsApp webhook;
  * ConfigurationError for a blank appSecret. `headers` is a plain object or a Fetch `Headers` object.
  *
- * Reply 200 quickly. A webhook can arrive more than once; deduplicate by message id.
+ * Reply 200 quickly. A webhook can arrive more than once, and only the `messages` field is parsed (see
+ * parseWebhook).
  */
 export function verifyWebhook(request: { body: RawBody; headers: HeadersSource }, appSecret: string): WebhookEvents {
   const signature = getHeader(request.headers, 'x-hub-signature-256');

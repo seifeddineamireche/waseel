@@ -186,12 +186,29 @@ export interface SharedContactCard {
   origin: string | undefined;
   formattedName: string | undefined;
   firstName: string | undefined;
+  middleName: string | undefined;
   lastName: string | undefined;
+  prefix: string | undefined;
+  suffix: string | undefined;
+  /** `YYYY-MM-DD` in Meta's example. */
   birthday: string | undefined;
   company: string | undefined;
+  department: string | undefined;
+  /** Job title. */
+  title: string | undefined;
   phones: { phone: string | undefined; waId: string | undefined; type: string | undefined }[];
   emails: { email: string | undefined; type: string | undefined }[];
   urls: { url: string | undefined; type: string | undefined }[];
+  addresses: {
+    street: string | undefined;
+    city: string | undefined;
+    state: string | undefined;
+    zip: string | undefined;
+    country: string | undefined;
+    countryCode: string | undefined;
+    type: string | undefined;
+  }[];
+  /** The card exactly as received. */
   raw: unknown;
 }
 
@@ -461,15 +478,20 @@ function mediaFields(obj: Rec): IncomingMediaFields | undefined {
 }
 
 function contactCard(c: Rec): SharedContactCard {
-  const name = sub(c, 'name');
-  const org = sub(c, 'org');
+  const name = sub(c, 'name') ?? {};
+  const org = sub(c, 'org') ?? {};
   return {
     origin: str(get(c, 'origin')),
-    formattedName: name ? str(get(name, 'formatted_name')) : undefined,
-    firstName: name ? str(get(name, 'first_name')) : undefined,
-    lastName: name ? str(get(name, 'last_name')) : undefined,
+    formattedName: str(get(name, 'formatted_name')),
+    firstName: str(get(name, 'first_name')),
+    middleName: str(get(name, 'middle_name')),
+    lastName: str(get(name, 'last_name')),
+    prefix: str(get(name, 'prefix')),
+    suffix: str(get(name, 'suffix')),
     birthday: str(get(c, 'birthday')),
-    company: org ? str(get(org, 'company')) : undefined,
+    company: str(get(org, 'company')),
+    department: str(get(org, 'department')),
+    title: str(get(org, 'title')),
     phones: recs(get(c, 'phones')).map((p) => ({
       phone: str(get(p, 'phone')),
       waId: str(get(p, 'wa_id')),
@@ -477,6 +499,15 @@ function contactCard(c: Rec): SharedContactCard {
     })),
     emails: recs(get(c, 'emails')).map((e) => ({ email: str(get(e, 'email')), type: str(get(e, 'type')) })),
     urls: recs(get(c, 'urls')).map((u) => ({ url: str(get(u, 'url')), type: str(get(u, 'type')) })),
+    addresses: recs(get(c, 'addresses')).map((a) => ({
+      street: str(get(a, 'street')),
+      city: str(get(a, 'city')),
+      state: str(get(a, 'state')),
+      zip: str(get(a, 'zip')),
+      country: str(get(a, 'country')),
+      countryCode: str(get(a, 'country_code')),
+      type: str(get(a, 'type'))
+    })),
     raw: c
   };
 }

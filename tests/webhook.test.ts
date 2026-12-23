@@ -676,8 +676,20 @@ test('contacts message', () => {
           type: 'contacts',
           contacts: [
             {
-              name: { formatted_name: 'Barbara J Johnson', first_name: 'Barbara', last_name: 'Johnson' },
-              org: { company: 'Acme' },
+              name: {
+                formatted_name: 'Dr. Barbara J Johnson Esq.',
+                first_name: 'Barbara',
+                middle_name: 'Joana',
+                last_name: 'Johnson',
+                prefix: 'Dr.',
+                suffix: 'Esq.'
+              },
+              org: { company: 'Acme', department: 'Oncology', title: 'Surgeon' },
+              addresses: [
+                { street: '1 Lucky Shrub Way', city: 'Menlo Park', state: 'CA', zip: '94025', country: 'United States', country_code: 'US', type: 'WORK' },
+                'junk',
+                { city: 5 }
+              ],
               phones: [{ phone: '+1 (650) 555-1234', wa_id: '16505551234', type: 'MOBILE' }],
               emails: [{ email: 'b@example.com', type: 'WORK' }],
               urls: [{ url: 'https://example.com', type: 'HOME' }],
@@ -692,28 +704,36 @@ test('contacts message', () => {
     ),
     'contacts'
   );
+  const no = undefined;
   assert.deepEqual(m.contacts.map(({ raw: _, ...card }) => card), [
     {
       origin: 'other',
-      formattedName: 'Barbara J Johnson',
+      formattedName: 'Dr. Barbara J Johnson Esq.',
       firstName: 'Barbara',
+      middleName: 'Joana',
       lastName: 'Johnson',
+      prefix: 'Dr.',
+      suffix: 'Esq.',
       birthday: '1990-01-23',
       company: 'Acme',
+      department: 'Oncology',
+      title: 'Surgeon',
       phones: [{ phone: '+1 (650) 555-1234', waId: '16505551234', type: 'MOBILE' }],
       emails: [{ email: 'b@example.com', type: 'WORK' }],
-      urls: [{ url: 'https://example.com', type: 'HOME' }]
+      urls: [{ url: 'https://example.com', type: 'HOME' }],
+      addresses: [
+        { street: '1 Lucky Shrub Way', city: 'Menlo Park', state: 'CA', zip: '94025', country: 'United States', countryCode: 'US', type: 'WORK' },
+        { street: no, city: no, state: no, zip: no, country: no, countryCode: no, type: no }
+      ]
     },
     {
       origin: 'contact_request',
-      formattedName: undefined,
-      firstName: undefined,
-      lastName: undefined,
-      birthday: undefined,
-      company: undefined,
-      phones: [{ phone: undefined, waId: USER, type: undefined }],
+      ...{ formattedName: no, firstName: no, middleName: no, lastName: no, prefix: no, suffix: no },
+      ...{ birthday: no, company: no, department: no, title: no },
+      phones: [{ phone: no, waId: USER, type: no }],
       emails: [],
-      urls: []
+      urls: [],
+      addresses: []
     }
   ]);
 });

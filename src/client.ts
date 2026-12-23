@@ -6,7 +6,8 @@ import {
   entriesOf,
   fieldsOf,
   isBlank,
-  optionsOf
+  optionsOf,
+  requiredEntriesOf
 } from './checks.js';
 import { contactCard } from './contacts.js';
 import type { OutgoingContact } from './contacts.js';
@@ -549,10 +550,7 @@ export class WhatsAppClient {
     if (typeof input.header === 'string' && isBlank(input.header)) issues.push('header must be a non-empty string');
     const header = headerObject(issues, input.header);
     checkSendOptions(issues, input);
-    const buttons = entriesOf(input.buttons);
-    if (buttons.length < 1 || buttons.length > MESSAGE_LIMITS.buttonsMax) {
-      issues.push(`buttons must have 1 to ${MESSAGE_LIMITS.buttonsMax} entries, got ${buttons.length}`);
-    }
+    const buttons = requiredEntriesOf(issues, 'buttons', input.buttons, MESSAGE_LIMITS.buttonsMax);
     const ids = new Map<string, string>();
     const titles = new Map<string, string>();
     buttons.forEach((button, i) => {
@@ -636,10 +634,10 @@ export class WhatsAppClient {
     checkOptionalText(issues, 'header', input.header, MESSAGE_LIMITS.listHeaderText);
     checkOptionalText(issues, 'footer', input.footer, MESSAGE_LIMITS.footer);
     checkSendOptions(issues, input);
-    const sections = entriesOf(input.sections).map((section) => ({ title: section?.title, rows: entriesOf(section?.rows) }));
-    if (sections.length < 1 || sections.length > MESSAGE_LIMITS.listSectionsMax) {
-      issues.push(`sections must have 1 to ${MESSAGE_LIMITS.listSectionsMax} entries, got ${sections.length}`);
-    }
+    const sections = requiredEntriesOf(issues, 'sections', input.sections, MESSAGE_LIMITS.listSectionsMax).map((section) => ({
+      title: section?.title,
+      rows: entriesOf(section?.rows)
+    }));
     let totalRows = 0;
     const rowIds = new Map<string, string>();
     sections.forEach(({ title, rows }, s) => {
@@ -688,18 +686,18 @@ export class WhatsAppClient {
     const recipient = this.#recipient(to, issues);
     input = fieldsOf(input);
     const types: OutgoingMediaType[] = ['image', 'video', 'audio', 'document', 'sticker'];
-    if (!types.includes(input.type)) issues.push(`type must be one of ${types.join(', ')}`);
+    const knownType = types.includes(input.type);
+    if (!knownType) issues.push(`type must be one of ${types.join(', ')}`);
     checkMediaRef(issues, '', input);
-    const captionAllowed = input.type === 'image' || input.type === 'video' || input.type === 'document';
     if (input.caption !== undefined) {
-      if (!captionAllowed) issues.push(`${input.type} messages do not take a caption`);
+      if (input.type === 'audio' || input.type === 'sticker') issues.push(`${input.type} messages do not take a caption`);
       else checkOptionalText(issues, 'caption', input.caption, MESSAGE_LIMITS.caption);
     }
     if (input.filename !== undefined) {
-      if (input.type !== 'document') issues.push(`${input.type} messages do not take a filename`);
+      if (knownType && input.type !== 'document') issues.push(`${input.type} messages do not take a filename`);
       else if (isBlank(input.filename)) issues.push('filename must be a non-empty string');
     }
-    if (input.voice !== undefined && input.type !== 'audio') issues.push(`${input.type} messages do not take voice`);
+    if (input.voice !== undefined && knownType && input.type !== 'audio') issues.push(`${input.type} messages do not take voice`);
     checkSendOptions(issues, input);
     fail(issues);
     const { voice, id, link, caption, filename } = input;
@@ -738,10 +736,8 @@ export class WhatsAppClient {
     const issues: string[] = [];
     const recipient = this.#recipient(to, issues);
     input = fieldsOf(input);
-    const contacts = entriesOf(input.contacts).map((contact, i) => contactCard(issues, contact, `contact ${i + 1}`));
-    if (contacts.length < 1 || contacts.length > MESSAGE_LIMITS.contactsMax) {
-      issues.push(`contacts must have 1 to ${MESSAGE_LIMITS.contactsMax} entries, got ${contacts.length}`);
-    }
+    const cards = requiredEntriesOf(issues, 'contacts', input.contacts, MESSAGE_LIMITS.contactsMax);
+    const contacts = cards.map((contact, i) => contactCard(issues, contact, `contact ${i + 1}`));
     checkSendOptions(issues, input);
     fail(issues);
     return this.#send(recipient, 'contacts', { contacts }, input);
@@ -938,6 +934,9 @@ export class WhatsAppClient {
     } catch (err) {
       if (!(err instanceof MessageInputError)) throw err;
       issues.push(...err.issues);
+      if (typeof to === 'string' && (/[a-z]/i.test(to) || /\d{16}/.test(to))) {
+        issues.push('to is not a user id either: that is two capital letters, a period and an id, such as US.13491208655302741918');
+      }
       return { to: '' };
     }
   }

@@ -144,12 +144,16 @@ test('an optional field can be undefined, and the types refuse what Meta does no
   assert.equal([byId, both, neither, birthday].length, 4);
 });
 
-test('anything else with letters is still refused as a phone number', async () => {
-  const wrong = [`US.${'1'.repeat(129)}`, 'US.', 'US.ENT.', 'us.134', 'USA.134', 'U.134', 'US134', 'US.134 5', 'US.134-5', 'US.13_4', 'US.ent.134', 'US.ENT.ENT.134', 'US.ABC.134', 'ENT.134', 'x US.134', 'username'];
+test('anything else with letters, or too long for a phone number, is refused, and the form of a user id named', async () => {
+  const wrong = [`US.${'1'.repeat(129)}`, 'US.', 'US.ENT.', 'us.134', 'USA.134', 'U.134', 'US134', 'US.134 5', 'US.134-5', 'US.13_4', 'US.ent.134', 'US.ENT.ENT.134', 'US.ABC.134', 'ENT.134', 'x US.134', 'username', '13491208655302741918'];
+  const userId = 'to is not a user id either: that is two capital letters, a period and an id, such as US.13491208655302741918';
   for (const to of wrong) {
     const [issue, ...more] = await issuesOf(() => client.sendText(to, 'x'));
     assert.match(issue ?? '', /^phone number /, to);
-    assert.deepEqual(more, []);
+    assert.deepEqual(more, [userId]);
+  }
+  for (const to of ['', '0550', '+213 550/123456', '2345 6789 0123 4567 8']) {
+    assert.ok(!(await issuesOf(() => client.sendText(to, 'x'))).includes(userId), to);
   }
 });
 
@@ -431,9 +435,25 @@ test('sendContacts: 1 to 257 cards', async () => {
   const cards = (count: number): SendContactsInput => ({ contacts: Array.from({ length: count }, () => ({ formattedName: 'n' })) });
   assert.equal(((await sentBy(() => client.sendContacts(TO, cards(257)))).contacts as unknown[]).length, 257);
   assert.deepEqual(await issuesOf(() => client.sendContacts(TO, cards(258))), ['contacts must have 1 to 257 entries, got 258']);
-  for (const input of [cards(0), {}, { contacts: 'x' }, undefined, null]) {
+  for (const input of [cards(0), {}, undefined, null]) {
     assert.deepEqual(await issuesOf(() => client.sendContacts(TO, input as SendContactsInput)), ['contacts must have 1 to 257 entries, got 0']);
   }
+});
+
+test('an input of the wrong kind is not reported as missing', async () => {
+  const one = { id: 'a', title: 'A' };
+  const cases: [() => Promise<SendResult>, string[]][] = [
+    [() => client.sendContacts(TO, { contacts: { formattedName: 'n' } } as never), ['contacts must be a list']],
+    [() => client.sendButtons(TO, { body: 7, buttons: one } as never), ['body must be a string', 'buttons must be a list']],
+    [() => client.sendButtons(TO, { body: 'b', buttons: [{ id: 7, title: 'A' }] } as never), ['button 1 id must be a string']],
+    [() => client.sendList(TO, { body: 'b', buttonText: 'b', sections: { rows: [one] } } as never), ['sections must be a list']],
+    [() => client.sendText(TO, 12 as never), ['text must be a string']],
+    [
+      () => client.sendMedia(TO, { type: 'Document', id: '1', caption: 'c', filename: 'f', voice: true } as never),
+      ['type must be one of image, video, audio, document, sticker']
+    ]
+  ];
+  for (const [send, issues] of cases) assert.deepEqual(await issuesOf(send), issues);
 });
 
 test('sendContacts: every problem of every card is named at once', async () => {

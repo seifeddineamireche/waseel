@@ -29,6 +29,14 @@ export function entriesOf<T>(list: readonly T[] | undefined): (T | undefined)[] 
   return Array.isArray(list) ? Array.from<T>(list) : [];
 }
 
+/** The entries of a list that must have 1 to `max` of them. */
+export function requiredEntriesOf<T>(issues: string[], label: string, list: readonly T[] | undefined, max: number): (T | undefined)[] {
+  const entries = entriesOf(list);
+  if (list && !Array.isArray(list)) issues.push(`${label} must be a list`);
+  else if (entries.length < 1 || entries.length > max) issues.push(`${label} must have 1 to ${max} entries, got ${entries.length}`);
+  return entries;
+}
+
 /** `seen` holds each value with the entry that had it first. Blank values are reported elsewhere. */
 export function checkNotRepeated(issues: string[], seen: Map<string, string>, entry: string, field: string, value: unknown): void {
   if (isBlank(value)) return;
@@ -48,7 +56,8 @@ function checkLength(issues: string[], label: string, value: string, max: number
 
 /** Leave out `max` where Meta documents no limit. */
 export function checkRequiredText(issues: string[], label: string, value: unknown, max = Infinity): void {
-  if (isBlank(value)) issues.push(`${label} is required`);
+  if (value !== undefined && value !== null && typeof value !== 'string') issues.push(`${label} must be a string`);
+  else if (isBlank(value)) issues.push(`${label} is required`);
   else checkLength(issues, label, value as string, max);
 }
 

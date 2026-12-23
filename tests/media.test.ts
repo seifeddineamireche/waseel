@@ -182,7 +182,7 @@ test('uploadMedia: every problem of the input is named at once', async () => {
     [undefined, [wrongData, wrongType, 'filename is required']],
     [{ data: './photo.jpg', mimeType: 'jpg', filename: ' ' }, [wrongData, wrongType, 'filename is required']],
     [{ data: new Uint8Array(), mimeType: 'image/jpeg\r\nX: y', filename: 'a' }, ['data is empty', wrongType]],
-    [{ data: Buffer.from('x'), mimeType: 'image/', filename: 7 }, [wrongType, 'filename is required']],
+    [{ data: Buffer.from('x'), mimeType: 'image/', filename: 7 }, [wrongType, 'filename must be a string']],
     [{ data: Buffer.from('x'), mimeType: 'type: image/jpeg', filename: 'a' }, [wrongType]],
     // A line break would end the header of the part, and put the rest in front of the file.
     [{ data: Buffer.from('x'), mimeType: 'image/jpeg\r\n\r\n;x', filename: 'a' }, [wrongType]]

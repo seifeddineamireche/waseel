@@ -164,7 +164,7 @@ await client.markAsRead(incomingMessageId, { typingIndicator: true });
 - `to` goes through `normalizePhone()` with no default country, so pass full international numbers. It is sent with a plus sign, because Meta puts the country code of your business number in front of a number without one.
 - The limits documented by Meta are checked before anything is sent: text 4096 characters, button title 20, at most 10 list rows, caption 1024 and the rest. A `MessageInputError` lists every problem at once. The full table is exported as `MESSAGE_LIMITS`.
 - The default Graph API version is `DEFAULT_GRAPH_API_VERSION`. Set `apiVersion` to pin another one.
-- The client never returns a fake result: a 2xx answer without a message id throws `WhatsAppApiError`. The access token is kept in a private field and never appears in errors, results or `JSON.stringify(client)`.
+- The client never returns a fake result: a 2xx answer without a message id throws `WhatsAppApiError`. The access token is kept in a private field and never appears in errors, results or `JSON.stringify(client)`, even when the answer quotes it.
 
 ## Webhooks
 
@@ -213,12 +213,16 @@ Meta only allows free-form (non-template) messages within 24 hours of the custom
 
 | Error | When |
 | --- | --- |
-| `MessageInputError` | A message breaks a documented limit, or a phone number is invalid. `issues` lists every problem. Nothing was sent. |
-| `ConfigurationError` | A client or webhook helper was given a missing or blank option, such as an empty token, secret or verify token. |
-| `WhatsAppApiError` | The Graph API answered with an error, or could not be reached. `status` is the HTTP status, or `0` for a network error or timeout. `code`, `subcode` and `fbtraceId` come from Meta's error object, and `body` holds the answer. |
+| `MessageInputError` | A message breaks a documented limit, or a phone number or a date is invalid. `issues` lists every problem. Nothing was sent. |
+| `ConfigurationError` | An option is missing or malformed: an empty token, secret or verify token, a bad `defaultCountryCode`, or keyword rules that cannot work. |
+| `WhatsAppApiError` | The Graph API answered with an error, or no complete answer arrived. `status` is the HTTP status, or `0` after a network error or a timeout. Build your handling on `code` and `details`, as Meta advises. `fbtraceId` is what Meta's support asks for, and `body` holds the answer. |
 | `WebhookVerificationError` | The signature or verify token is missing or wrong, or the payload is not a WhatsApp webhook. |
 
 All extend `WaseelError`. waseel never returns a fake result: when something is missing it throws.
+
+A `status` of `0` does not prove that the message was not sent: the request may have reached Meta before the connection broke. If you send it again, the customer can get it twice.
+
+A send that succeeds means that Meta accepted the message, not that it was delivered. It can still fail later: Meta then sends a webhook with the status `failed`, whose `id` is the `messageId` of the send and whose `errors` say why. Watch `events.statuses` for it.
 
 ## Security
 

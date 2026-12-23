@@ -1,15 +1,26 @@
+// Each name is written out, because a minifier renames classes.
+
 export class WaseelError extends Error {
+  override name = 'WaseelError';
   constructor(message: string, options?: { cause?: unknown }) {
     super(message, options);
-    this.name = new.target.name;
   }
 }
 
-/** A client or webhook helper was created with a missing or malformed option, such as an empty token. */
-export class ConfigurationError extends WaseelError {}
+/**
+ * An option is missing or malformed: an empty token or secret, a bad defaultCountryCode, or keyword
+ * rules that cannot work.
+ */
+export class ConfigurationError extends WaseelError {
+  override name = 'ConfigurationError';
+}
 
-/** A message to send is invalid (for example a button title that is too long). Nothing was sent. */
+/**
+ * A value is invalid, for example a button title that is too long, a phone number or a date.
+ * `issues` lists every problem. Nothing was sent.
+ */
 export class MessageInputError extends WaseelError {
+  override name = 'MessageInputError';
   readonly issues: string[];
   constructor(issues: string[]) {
     super(`Invalid message: ${issues.join('; ')}`);
@@ -18,20 +29,31 @@ export class MessageInputError extends WaseelError {
 }
 
 /**
- * The Graph API answered with an error, or could not be reached. `status` is the HTTP status, or 0
- * when there was no response (network error or timeout). `code`, `subcode` and `fbtraceId` come
- * from the Graph error object when there is one.
+ * The Graph API answered with an error, or no complete answer arrived. Meta advises to build error
+ * handling on `code` and `details`:
+ * https://developers.facebook.com/documentation/business-messaging/whatsapp/support/error-codes
  */
 export class WhatsAppApiError extends WaseelError {
+  override name = 'WhatsAppApiError';
+  /**
+   * HTTP status, or 0 after a network error or a timeout. After 0 the request may still have reached
+   * Meta, so a message sent again can arrive twice.
+   */
   readonly status: number;
+  /** `error.code`, such as 131047. */
   readonly code: number | undefined;
+  /** `error.error_subcode`. Meta calls it deprecated and does not return it from v16.0 on. */
   readonly subcode: number | undefined;
+  /** `error.fbtrace_id`, which Meta's support asks for. */
   readonly fbtraceId: string | undefined;
+  /** `error.error_data.details`: the likely reason, and often how to fix it. Also part of `message`. */
+  readonly details: string | undefined;
+  /** The answer: parsed when it is JSON, else its text. It can hold phone numbers. */
   readonly body: unknown;
   constructor(
     status: number,
     message: string,
-    details: { code?: number; subcode?: number; fbtraceId?: string; body?: unknown } = {},
+    details: { code?: number; subcode?: number; fbtraceId?: string; details?: string; body?: unknown } = {},
     options?: { cause?: unknown }
   ) {
     super(message, options);
@@ -39,9 +61,12 @@ export class WhatsAppApiError extends WaseelError {
     this.code = details.code;
     this.subcode = details.subcode;
     this.fbtraceId = details.fbtraceId;
+    this.details = details.details;
     this.body = details.body;
   }
 }
 
 /** A webhook failed its signature or verify-token check, or is not a WhatsApp webhook. */
-export class WebhookVerificationError extends WaseelError {}
+export class WebhookVerificationError extends WaseelError {
+  override name = 'WebhookVerificationError';
+}

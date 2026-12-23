@@ -9,6 +9,6 @@ First release. Not published to npm yet, and not yet tested against a live Whats
 - `normalizePhone()`: digits-only international numbers, with Arabic-Indic and Persian digits accepted. A national 0 left after the country code (`+213 0550123456`) is dropped, except in countries where it is part of the number, and `nationalNumberLength` accepts national numbers typed without their 0.
 - `normalizeArabic()`, `matchKeywords()` and `createKeywordRouter()` for keyword matching in Arabic bots, with an opt-in `attachedLetters` for words written with و, ف, ب, ل or ال in front.
 - `isWithinServiceWindow()` and `serviceWindowEndsAt()` for the 24-hour customer service window.
-- Typed errors: `ConfigurationError`, `MessageInputError`, `WhatsAppApiError` (with `status`, 0 when there was no response, plus `code`, `subcode` and `fbtraceId`) and `WebhookVerificationError`.
+- Typed errors: `ConfigurationError`, `MessageInputError`, `WhatsAppApiError` (with `status`, 0 when there was no complete answer, plus `code`, `subcode`, `details` and `fbtraceId`) and `WebhookVerificationError`.
 - Zero runtime dependencies. Requests are never redirected, so the access token is sent only to the Graph API host (or the `baseUrl` you set).
 - Not included: media upload and download, template management, Flows, catalog and commerce.

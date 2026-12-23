@@ -1,5 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { inspect } from 'node:util';
 import {
   DEFAULT_TIMEOUT_MS,
   bodyBytes,
@@ -135,16 +136,52 @@ test('requestJson: a network error becomes WhatsAppApiError with status 0', asyn
   });
 });
 
-test('requestJson: a timeout error becomes WhatsAppApiError with status 0', async () => {
+test('requestJson: a timeout of the caller\'s own fetch is not reported as timeoutMs', async () => {
   const { options } = mockFetch(() => {
-    throw Object.assign(new Error('The operation was aborted due to timeout'), { name: 'TimeoutError' });
+    throw Object.assign(new Error('gave up after 5 seconds'), { name: 'TimeoutError' });
   });
   await assert.rejects(requestJson({ method: 'GET', url: URL_X, headers: {} }, options), (err: unknown) => {
     assert.ok(err instanceof WhatsAppApiError);
     assert.equal(err.status, 0);
-    assert.match(err.message, /timed out after 1000 ms/);
+    assert.equal(err.message, 'request failed: gave up after 5 seconds');
     return true;
   });
+});
+
+test('requestJson: a body that cannot be written as JSON is not reported as a failed request', async () => {
+  const { options, calls } = mockFetch(() => json({}));
+  await assert.rejects(requestJson({ method: 'POST', url: URL_X, headers: {}, body: { n: 1n } }, options), TypeError);
+  assert.equal(calls.length, 0);
+});
+
+test('requestJson: the token is sent as a bearer token and kept out of the answer and the errors', async () => {
+  const token = 'EAAJB1x2y3z4';
+  const request = { method: 'GET' as const, url: URL_X, headers: {}, token };
+  const quoted = mockFetch(() => json({ error: { message: `Malformed access token ${token}`, code: 190 } }, 401));
+  const res = await requestJson(request, quoted.options);
+  assert.equal((quoted.calls[0]?.init.headers as Record<string, string>)['Authorization'], `Bearer ${token}`);
+  assert.deepEqual(res.body, { error: { message: 'Malformed access token [access token]', code: 190 } });
+  assert.ok(!res.text.includes(token));
+  // A fetch wrapper may attach the whole request to its error, at any depth.
+  const config = { headers: { Authorization: `Bearer ${token}` } };
+  for (const error of [
+    new TypeError(`invalid header value "Bearer ${token}"`),
+    Object.assign(new Error('failed'), { config }),
+    new Error('failed', { cause: Object.assign(new Error('inner'), { config }) })
+  ]) {
+    const { options } = mockFetch(() => {
+      throw error;
+    });
+    await assert.rejects(requestJson(request, options), (err: unknown) => {
+      assert.ok(err instanceof WhatsAppApiError);
+      assert.equal(err.status, 0);
+      assert.ok(!inspect(err, { depth: 20, showHidden: true }).includes(token));
+      return true;
+    });
+  }
+  // A short token, as in a test, must not blank out ordinary words.
+  const short = mockFetch(() => json({ error: { message: 'Invalid OAuth access token.' } }, 401));
+  assert.equal((await requestJson({ ...request, token: 'token' }, short.options)).text, '{"error":{"message":"Invalid OAuth access token."}}');
 });
 
 test('requestJson: a request that never answers is aborted by timeoutMs', async () => {
@@ -171,17 +208,23 @@ test('requestJson: a request that never answers is aborted by timeoutMs', async 
 });
 
 test('requestJson: a timeout while the body is read becomes WhatsAppApiError status 0', async () => {
-  const fetchImpl = (async () =>
+  const fetchImpl = (async (_url: string | URL | Request, init?: RequestInit) =>
     ({
       status: 200,
-      text: async () => {
-        throw Object.assign(new Error('The operation was aborted due to timeout'), { name: 'TimeoutError' });
-      }
+      text: () =>
+        new Promise<string>((_resolve, reject) => {
+          init?.signal?.addEventListener('abort', () => reject(init.signal?.reason));
+        })
     }) as unknown as Response) as typeof fetch;
-  await assert.rejects(
-    requestJson({ method: 'GET', url: URL_X, headers: {} }, { fetch: fetchImpl, timeoutMs: 50 }),
-    (err: unknown) => err instanceof WhatsAppApiError && err.status === 0 && /timed out after 50 ms/.test(err.message)
-  );
+  const keepAlive = setInterval(() => {}, 1000);
+  try {
+    await assert.rejects(
+      requestJson({ method: 'GET', url: URL_X, headers: {} }, { fetch: fetchImpl, timeoutMs: 50 }),
+      (err: unknown) => err instanceof WhatsAppApiError && err.status === 0 && /timed out after 50 ms/.test(err.message)
+    );
+  } finally {
+    clearInterval(keepAlive);
+  }
 });
 
 test('requestJson: any other error while the body is read becomes status 0', async () => {
@@ -245,12 +288,16 @@ test('graphError: appends error_data.details to the message', () => {
     body: { error: { message: 'Param invalid', code: 100, error_data: { messaging_product: 'whatsapp', details: 'Body is too long' } } }
   });
   assert.equal(err.message, 'Param invalid (Body is too long)');
+  assert.equal(err.details, 'Body is too long');
   assert.equal(err.code, 100);
 });
 
 test('graphError: ignores an empty or non-string details', () => {
-  assert.equal(graphError({ status: 400, text: '', body: { error: { message: 'm', error_data: { details: '' } } } }).message, 'm');
-  assert.equal(graphError({ status: 400, text: '', body: { error: { message: 'm', error_data: { details: 5 } } } }).message, 'm');
+  for (const error_data of [{ details: '' }, { details: 5 }, 'text', null, undefined]) {
+    const err = graphError({ status: 400, text: '', body: { error: { message: 'm', error_data } } });
+    assert.equal(err.message, 'm');
+    assert.equal(err.details, undefined);
+  }
 });
 
 test('graphError: without a Graph error object it uses the status and keeps the text', () => {

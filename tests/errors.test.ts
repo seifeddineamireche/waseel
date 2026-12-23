@@ -1,5 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import {
   ConfigurationError,
   MessageInputError,
@@ -13,6 +14,13 @@ test('WaseelError: is an Error and carries its own class name', () => {
   assert.ok(err instanceof Error);
   assert.equal(err.name, 'WaseelError');
   assert.equal(err.message, 'boom');
+});
+
+test('the names are written out, because a minifier renames classes', () => {
+  const source = readFileSync(new URL('../src/errors.js', import.meta.url), 'utf8');
+  for (const name of ['WaseelError', 'ConfigurationError', 'MessageInputError', 'WhatsAppApiError', 'WebhookVerificationError']) {
+    assert.ok(source.includes(`name = '${name}'`), name);
+  }
 });
 
 test('WaseelError: keeps the cause', () => {
@@ -52,6 +60,7 @@ test('WhatsAppApiError: fields from the details', () => {
     code: 131030,
     subcode: 2494073,
     fbtraceId: 'AbC123',
+    details: 'Recipient phone number not in allowed list',
     body
   });
   assert.equal(err.name, 'WhatsAppApiError');
@@ -60,6 +69,7 @@ test('WhatsAppApiError: fields from the details', () => {
   assert.equal(err.code, 131030);
   assert.equal(err.subcode, 2494073);
   assert.equal(err.fbtraceId, 'AbC123');
+  assert.equal(err.details, 'Recipient phone number not in allowed list');
   assert.equal(err.body, body);
   assert.ok(err instanceof WaseelError);
 });
@@ -70,6 +80,7 @@ test('WhatsAppApiError: details are optional and default to undefined', () => {
   assert.equal(err.code, undefined);
   assert.equal(err.subcode, undefined);
   assert.equal(err.fbtraceId, undefined);
+  assert.equal(err.details, undefined);
   assert.equal(err.body, undefined);
 });
 

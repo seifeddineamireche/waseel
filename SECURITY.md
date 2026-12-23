@@ -15,7 +15,7 @@ Include the version or commit, what you did, and what you expected. Do not inclu
 
 - The access token, app secret and verify token are passed in by your code and held in memory. waseel does not read environment variables, write files or log anything.
 - The access token is sent only to the Graph API host (or to the `baseUrl` you set yourself). Redirects are not followed, so a redirect is an error and the token is never forwarded to another host.
-- Error messages and results do not contain the token. `WhatsAppApiError.body` and the `raw` field of a result carry what the API answered, which can include customer phone numbers, so do not log them blindly.
+- Error messages and results do not contain the token, even when the answer of the API quotes it. `WhatsAppApiError.body` and the `raw` field of a result carry what the API answered, which can include customer phone numbers, so do not log them blindly.
 - Webhook signatures and the verify token are compared in constant time. A blank app secret or verify token is a configuration error: the check never passes by default.
 - There are no runtime dependencies, so there is no dependency supply chain in the installed package.
 

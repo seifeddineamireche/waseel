@@ -1,5 +1,5 @@
 import { timingSafeEqual } from 'node:crypto';
-import { types } from 'node:util';
+import { inspect, types } from 'node:util';
 import { ConfigurationError, WhatsAppApiError } from './errors.js';
 
 export const DEFAULT_TIMEOUT_MS = 30_000;
@@ -8,6 +8,8 @@ export interface JsonRequest {
   method: 'GET' | 'POST' | 'DELETE';
   url: string;
   headers: Record<string, string>;
+  /** Access token, sent as a bearer token. It is kept out of the answer and of every error. */
+  token?: string;
   /** Serialized with JSON.stringify. */
   body?: unknown;
 }
@@ -47,6 +49,26 @@ export function resolveFetchOptions(options: FetchOptions): ResolvedFetchOptions
   return { fetch: fetchImpl, timeoutMs };
 }
 
+/** Shorter tokens are not real, and one such as "token" in a test would blank out ordinary words. */
+const MIN_TOKEN_LENGTH = 10;
+
+/** Text from the server without the access token, which Meta quotes when it is malformed. */
+function withoutToken(text: string, token: string | undefined): string {
+  return token === undefined || token.length < MIN_TOKEN_LENGTH ? text : text.replaceAll(token, '[access token]');
+}
+
+/** A failure before a complete answer. Dropped when it quotes the token, as some fetch implementations do. */
+function transportError(err: unknown, timedOutAfter: number | undefined, token: string | undefined): WhatsAppApiError {
+  const message = `request failed: ${(err as Error | null)?.message ?? String(err)}`;
+  if (token !== undefined && (message + inspect(err, { depth: 5, customInspect: false })).includes(token)) {
+    return new WhatsAppApiError(0, 'request failed (details withheld because they contained the access token)');
+  }
+  if (timedOutAfter !== undefined) {
+    return new WhatsAppApiError(0, `request timed out after ${timedOutAfter} ms`, {}, { cause: err });
+  }
+  return new WhatsAppApiError(0, message, {}, { cause: err });
+}
+
 /**
  * Sends one JSON request and returns the status and body for any HTTP status. Throws
  * WhatsAppApiError with status 0 when there is no response (network error or timeout, including a
@@ -55,25 +77,18 @@ export function resolveFetchOptions(options: FetchOptions): ResolvedFetchOptions
  */
 export async function requestJson(request: JsonRequest, options: ResolvedFetchOptions): Promise<JsonResponse> {
   const headers: Record<string, string> = { Accept: 'application/json', ...request.headers };
+  if (request.token !== undefined) headers['Authorization'] = `Bearer ${request.token}`;
   if (request.body !== undefined) headers['Content-Type'] = 'application/json';
+  const json = request.body === undefined ? undefined : JSON.stringify(request.body);
+  const { fetch: send, timeoutMs } = options; // called without a receiver, which some native fetches refuse
+  const signal = AbortSignal.timeout(timeoutMs);
   let response: Response;
   let text: string;
   try {
-    response = await options.fetch(request.url, {
-      method: request.method,
-      headers,
-      body: request.body === undefined ? undefined : JSON.stringify(request.body),
-      redirect: 'manual',
-      signal: AbortSignal.timeout(options.timeoutMs)
-    });
-    text = await response.text();
+    response = await send(request.url, { method: request.method, headers, body: json, redirect: 'manual', signal });
+    text = withoutToken(await response.text(), request.token);
   } catch (err) {
-    const name = (err as { name?: unknown } | null)?.name;
-    const message =
-      name === 'TimeoutError' || name === 'AbortError'
-        ? `request timed out after ${options.timeoutMs} ms`
-        : `request failed: ${(err as Error)?.message ?? String(err)}`;
-    throw new WhatsAppApiError(0, message, {}, { cause: err });
+    throw transportError(err, signal.aborted ? timeoutMs : undefined, request.token);
   }
   let body: unknown;
   if (text.trim() !== '') {
@@ -90,7 +105,7 @@ export async function requestJson(request: JsonRequest, options: ResolvedFetchOp
 }
 
 /**
- * Turns a non-2xx Graph API response into WhatsAppApiError, reading the documented error object
+ * Turns a refusing Graph API response into WhatsAppApiError, reading the documented error object
  * `{ error: { message, type, code, error_subcode, fbtrace_id, error_data } }` when present.
  */
 export function graphError(res: JsonResponse): WhatsAppApiError {
@@ -100,9 +115,10 @@ export function graphError(res: JsonResponse): WhatsAppApiError {
   const code = typeof pick('code') === 'number' ? (pick('code') as number) : undefined;
   const subcode = typeof pick('error_subcode') === 'number' ? (pick('error_subcode') as number) : undefined;
   const fbtraceId = typeof pick('fbtrace_id') === 'string' ? (pick('fbtrace_id') as string) : undefined;
-  const details = (pick('error_data') as { details?: unknown } | undefined)?.details;
-  const full = typeof details === 'string' && details !== '' ? `${message} (${details})` : message;
-  return new WhatsAppApiError(res.status, full, { code, subcode, fbtraceId, body: res.body ?? res.text });
+  const errorData = pick('error_data') as { details?: unknown } | null | undefined;
+  const details = typeof errorData?.details === 'string' && errorData.details !== '' ? errorData.details : undefined;
+  const full = details === undefined ? message : `${message} (${details})`;
+  return new WhatsAppApiError(res.status, full, { code, subcode, fbtraceId, details, body: res.body ?? res.text });
 }
 
 /** Joins a base URL and a path without doubling or dropping the slash. */

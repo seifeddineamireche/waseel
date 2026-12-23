@@ -592,20 +592,8 @@ export class WhatsAppClient {
 
   async #post(body: Record<string, unknown>): Promise<JsonResponse> {
     const url = joinUrl(this.baseUrl, `${this.apiVersion}/${encodeURIComponent(this.phoneNumberId)}/messages`);
-    let res: JsonResponse;
-    try {
-      res = await requestJson(
-        { method: 'POST', url, headers: { Authorization: `Bearer ${this.#token}` }, body },
-        this.#http
-      );
-    } catch (err) {
-      // Defence in depth: if a fetch implementation quoted the token in its error, drop the error.
-      if (err instanceof WhatsAppApiError && (err.message.includes(this.#token) || String(err.cause).includes(this.#token))) {
-        throw new WhatsAppApiError(err.status, 'request failed (details withheld because they contained the access token)');
-      }
-      throw err;
-    }
-    if (res.status < 200 || res.status >= 300) throw graphError(res);
+    const res = await requestJson({ method: 'POST', url, headers: {}, token: this.#token, body }, this.#http);
+    if (res.status < 200 || res.status >= 300 || asRecord(asRecord(res.body)?.error) !== undefined) throw graphError(res);
     return res;
   }
 

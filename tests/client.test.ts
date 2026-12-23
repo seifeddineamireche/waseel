@@ -1,5 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { inspect } from 'node:util';
 import {
   DEFAULT_GRAPH_API_VERSION,
   WhatsAppClient,
@@ -677,11 +678,44 @@ test('Graph error: code, subcode, fbtrace id and details are mapped', async () =
     assert.equal(err.code, 131047);
     assert.equal(err.subcode, 2494073);
     assert.equal(err.fbtraceId, 'A1b2C3');
+    assert.equal(err.details, 'More than 24 hours have passed');
     assert.match(err.message, /Re-engagement message \(More than 24 hours have passed\)/);
     assert.ok(!err.message.includes(TOKEN));
     assert.ok(!JSON.stringify(err.body).includes(TOKEN));
     return true;
   });
+});
+
+test('an error object in a 2xx answer is an error, with its code', async () => {
+  const { client } = setup(() => json({ success: true, ...OK_BODY, error: { message: '(#131000) Something went wrong', code: 131000 } }));
+  for (const call of [client.sendText(TO, 'hi'), client.markAsRead('wamid.IN')]) {
+    await assert.rejects(call, (err: unknown) => {
+      assert.ok(err instanceof WhatsAppApiError);
+      assert.equal(err.status, 200);
+      assert.equal(err.code, 131000);
+      return true;
+    });
+  }
+});
+
+test('an answer that quotes the token does not bring it out of the client', async () => {
+  const answers = [
+    json({ error: { message: `Malformed access token ${TOKEN}`, code: 190 } }, 401),
+    new Response(`<p>Bad token ${TOKEN}</p>`, { status: 502 }),
+    new Response(`moved, ${TOKEN}`, { status: 302 }),
+    json({ echo: { Authorization: `Bearer ${TOKEN}` } })
+  ];
+  for (const answer of answers) {
+    const { client } = setup(() => answer);
+    await assert.rejects(client.sendText(TO, 'hi'), (err: unknown) => {
+      assert.ok(err instanceof WhatsAppApiError);
+      assert.ok(!inspect(err, { depth: 20 }).includes(TOKEN));
+      assert.match(inspect(err, { depth: 20 }), /\[access token\]/);
+      return true;
+    });
+  }
+  const { client } = setup(() => json({ ...OK_BODY, debug: TOKEN }));
+  assert.ok(!JSON.stringify(await client.sendText(TO, 'hi')).includes(TOKEN));
 });
 
 test('Graph error without an error object still throws WhatsAppApiError with the status', async () => {

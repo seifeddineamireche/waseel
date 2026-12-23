@@ -330,6 +330,21 @@ test('attachedLetters: works in front of a Latin word, and on short keywords mat
   // Documented: this is why the option is a poor fit for a word as short as "كم".
   assert.equal(matchKeywords('بكم هذا', ATTACHED('كم'))?.rule.id, 'k');
   assert.equal(matchKeywords('مرحبا بكم', ATTACHED('كم'))?.rule.id, 'k');
+  // The rules that the README advises instead.
+  const route = createKeywordRouter([
+    { id: 'price', keywords: ['سعر', 'أسعار'], attachedLetters: true },
+    { id: 'how-much', keywords: ['كم'] },
+    { id: 'for-how-much', keywords: ['بكم'], match: 'prefix' }
+  ]);
+  const expected = {
+    'السلام عليكم كم سعر البيتزا': 'price',
+    'والأسعار من فضلكم': 'price',
+    'هلا كم الحساب': 'how-much',
+    'بكم هذا؟': 'for-how-much',
+    'مرحبا بكم': undefined,
+    'السلام عليكم بكم هذا': undefined
+  };
+  for (const [text, id] of Object.entries(expected)) assert.equal(route(text)?.rule.id, id, text);
 });
 
 test('createKeywordRouter: attachedLetters works the same and must be a boolean', () => {

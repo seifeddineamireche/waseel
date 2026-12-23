@@ -54,7 +54,7 @@ const route = createKeywordRouter([
   { id: 'support', keywords: ['موظف', 'موظفة'], attachedLetters: true },
   // attachedLetters: also "القائمة" and "بالسعر".
   { id: 'menu', keywords: ['قائمة', 'منيو', 'سعر', 'أسعار', 'واش عندكم', 'ماذا لديكم', 'menu'], attachedLetters: true },
-  { id: 'hours', keywords: ['ساعات العمل', 'متى تفتحون', 'وقتاش تفتحو'] }
+  { id: 'hours', keywords: ['ساعات العمل', 'متى تفتحون', 'وقتاش تفتحو', 'وقتاش تفتحوا'] }
 ]);
 
 /**

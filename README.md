@@ -9,7 +9,7 @@ waseel is a TypeScript library for the official **WhatsApp Cloud API** (Meta Gra
 
 > **Unofficial.** waseel is not made, endorsed or supported by Meta or WhatsApp. It uses only the official Cloud API, never WhatsApp Web or any reverse-engineered protocol. It was written from Meta's public documentation and has **not yet been tested against a live WhatsApp Business account** (see [Limits](#limits)). Try it with the test number Meta gives you first.
 
-وسيط: مكتبة TypeScript مفتوحة المصدر وبدون اعتماديات للتعامل مع واجهة WhatsApp Cloud API الرسمية: إرسال الرسائل، والتحقق من الـ webhook وقراءته، وتوحيد أرقام الهواتف، ومطابقة الكلمات المفتاحية العربية لبوتات بسيطة. المكتبة غير رسمية وغير تابعة لشركة Meta أو WhatsApp، ولم تُجرَّب بعد على حساب WhatsApp Business حقيقي.
+مكتبة TypeScript مفتوحة المصدر وبدون اعتماديات للتعامل مع واجهة WhatsApp Cloud API الرسمية: إرسال الرسائل، والتحقق من الـ webhook وقراءته، وتوحيد أرقام الهواتف، ومطابقة الكلمات المفتاحية العربية لبوتات بسيطة. المكتبة غير رسمية وغير تابعة لشركة Meta أو WhatsApp، ولم تُجرَّب بعد على حساب WhatsApp Business حقيقي.
 
 ## Install
 
@@ -86,8 +86,8 @@ const client = new WhatsAppClient({
 
 const route = createKeywordRouter([
   { id: 'hours', keywords: ['ساعات العمل', 'متى تفتحون'] },
-  { id: 'price', keywords: ['السعر', 'الأسعار'], attachedLetters: true }, // also "والسعر" and "للسعر"
-  { id: 'how-much', keywords: ['كم', 'بكم'], match: 'prefix' } // not in "مرحبا بكم"
+  { id: 'price', keywords: ['سعر', 'أسعار'], attachedLetters: true }, // also "السعر" and "والأسعار"
+  { id: 'how-much', keywords: ['كم'] } // a whole word, so not "مرحبا بكم"
 ]);
 
 const MAX_BODY_BYTES = 4 * 1024 * 1024; // Meta's webhooks can be up to 3 MB
@@ -145,7 +145,7 @@ A complete bot, with a menu, orders and the location of the customer, is in [`ex
 
 Keep the `try`, the size limit and the single buffer in your own server: an error that escapes an async handler stops the process, and anyone can call this URL, because the signature can only be checked once the body has been read. After a 200, do not count on Meta sending the webhook again: hand the work to a queue if you cannot afford to lose a message.
 
-`message.from` is the sender's phone number, which `sendText` accepts as it is. It can be missing for a user who has a WhatsApp username. Send to `message.userId` then, as the example does. To recognize a person, use `message.userId` too, as Meta advises: it is there with or without a phone number. It changes when they change their number, and a message of type `system` then gives you `previousUserId` and `newUserId`, so update what you stored. A message with a `groupId` was written in a group, and `from` is the person who wrote it, so replying to `from` would answer them privately.
+`message.from` is the sender's phone number, which `sendText` accepts as it is. It can be missing for a user who has a WhatsApp username. Send to `message.userId` then, as the example does. To recognize a person, use `message.userId` too, as Meta advises: it is there with or without a phone number. It changes when they change their number, and a message of type `system` then gives you `newUserId` and, when Meta knows it, `previousUserId`, so update what you stored. A message with a `groupId` was written in a group, and `from` is the person who wrote it, so replying to `from` would answer them privately.
 
 A client sends from one phone number. If your app has several, their webhooks all come to this URL by default. `message.phoneNumberId` tells you which number the user wrote to, so answer with the client of that number.
 
@@ -203,7 +203,8 @@ await client.markAsRead(incomingMessageId, { typingIndicator: true });
   - no other failure is ever sent again, because after a timeout or a server error the customer could get the message twice;
   - a refusal can also arrive later, as a `failed` status with the same codes. That one is yours to handle;
   - with 5, the promise of a send can stay pending for 11 and a half minutes, plus the requests. So answer a webhook before you send, and do not make other customers wait for that send. A message that waits is only in memory, and is lost when the process ends;
-  - a message that you send later can arrive before one that waits. To keep the order, await each send to a user before the next. `markAsRead` is sent again in the same way.
+  - a message that you send later can go out before one that waits, unless you await each send to a user before the next. `markAsRead` is sent again in the same way.
+- Meta [does not promise](https://developers.facebook.com/documentation/business-messaging/whatsapp/messages/send-messages#delivery-sequence-of-multiple-messages) that messages arrive in the order you send them. Where the order matters, wait for the `delivered` status of one message before you send the next.
 - If your token reaches more than one Messaging account of the number, set `messagingAccountId` in the client options, so that Meta [charges the right one](https://developers.facebook.com/documentation/business-messaging/whatsapp/account-model-evolution/messaging). Leave it out otherwise.
 - The client never returns a fake result: a 2xx answer without a message id throws `WhatsAppApiError`. The access token is kept in a private field and never appears in errors, results or `JSON.stringify(client)`, even when the answer quotes it.
 
@@ -229,7 +230,7 @@ if (message.type === 'image') {
 
 - `downloadMedia` takes an incoming image, video, audio, document or sticker message, or the id of a file of the client's own number. Meta keeps incoming files for 7 days. The address in a message works for 5 minutes, and after that waseel asks for a new one.
 - If you turned on Meta's [No Storage](https://developers.facebook.com/documentation/business-messaging/whatsapp/no-storage) setting, Meta keeps uploads and incoming files for 1 hour only.
-- The file is held in memory. One larger than `maxBytes` is refused while it arrives. The default is 100 MB, the most that Meta lets a user send.
+- The file is held in memory. One larger than `maxBytes` is refused while it arrives. The default is 100 MB, the largest file that Meta passes on. When a user sends a larger one you get the error code `131052` instead, in the `errors` of an `unsupported` message, so that you can tell them.
 - The type, the content and the `filename` of an incoming file are chosen by its sender. Never use `filename` as a path on your server.
 - The access token goes with every download, so waseel only contacts `lookaside.fbsbx.com`, the media host in Meta's documentation, and the host of your `baseUrl`. For a file anywhere else it throws a `ConfigurationError` that names the host. If you trust that host, list it in the client option `mediaHosts`.
 - An upload over Meta's size for its type is refused before it starts: 5 MB for an image, 16 MB for audio and video, 100 MB for anything else.
@@ -247,7 +248,7 @@ These functions do the work:
 - **`verifyWebhook({ body, headers }, appSecret)`** checks `X-Hub-Signature-256`, which is `sha256=` followed by the HMAC-SHA256 of the raw body, keyed with your app secret. It checks this **before** it parses anything. A bad or missing signature throws `WebhookVerificationError`.
   - `verifySignature()` does the check alone.
   - `parseWebhook()` parses a payload you have already verified.
-- `body` must be the raw text or bytes. With Express, use `express.raw({ type: 'application/json' })` on this route, not `express.json()`. `headers` and `query` are plain objects such as Express's `req.headers` and `req.query`, or the `Headers` and `URLSearchParams` of a Fetch request.
+- `body` must be the raw text or bytes. With Express, use `express.raw({ type: 'application/json', limit: '4mb' })` on this route, not `express.json()`. Without the `limit` Express refuses anything over 100 KB, and a webhook can be up to 3 MB. `headers` and `query` are plain objects such as Express's `req.headers` and `req.query`, or the `Headers` and `URLSearchParams` of a Fetch request.
 - A blank verify token or app secret throws `ConfigurationError`. The check never passes by default.
 - **Messages:** `events.messages` is a union on `type`, so TypeScript narrows each case:
   - text;
@@ -290,7 +291,8 @@ for await (const { name, language, status } of client.listTemplates({ messagingA
   - A `0` left after the country code, as in `+213 0550123456`, is dropped where it is only dialled inside the country, and kept where it is part of the number (Italian landlines, Côte d'Ivoire).
 - `normalizeArabic(text)` removes diacritics, tatweel and emoji, folds alef, yeh and teh marbuta variants and the Persian ی and ک, converts Arabic-Indic and Persian digits to 0-9, lower-cases Latin letters and turns punctuation into spaces.
 - `matchKeywords(text, rules)` and `createKeywordRouter(rules)` normalize both sides and return the first matching rule. A rule matches whole words by default, so a keyword never matches inside another word. `match: 'exact'` and `'prefix'` are also available. waseel ships no keyword lists.
-- Arabic writes some letters attached to the next word, so "والسعر" and "للسعر" do not match the keyword "السعر". Set `attachedLetters: true` on a rule to match it after و, ف, ب, ل and ال as well. It cannot tell an attached letter from the first letter of another word: "كرة" (ball) also matches "بكرة" (tomorrow). So use it only for a keyword that does not become another word that way, and list the forms yourself for the others. For a short question word such as "كم", `match: 'prefix'` keeps greetings like "مرحبا بكم" out.
+- Arabic writes some letters attached to the next word, so "السعر" and "بالسعر" do not match the keyword "سعر". Set `attachedLetters: true` on a rule to match it after و, ف, ب, ل and ال as well. It cannot tell an attached letter from the first letter of another word: "كرة" (ball) also matches "بكرة" (tomorrow). So use it only for a keyword that does not become another word that way, and list the forms yourself for the others.
+- Leave `attachedLetters` off for the question word "كم": as a whole word it is not in the greeting "مرحبا بكم". The keyword "بكم" is in it. In a rule for "بكم", `match: 'prefix'` keeps that greeting out, but then a question that comes after another greeting is missed, as in "السلام عليكم بكم هذا".
 
 ## Errors
 
@@ -306,6 +308,8 @@ All extend `WaseelError`. waseel never returns a fake result: when something is 
 A `status` of `0` does not prove that the message was not sent: the request may have reached Meta before the connection broke. If you send it again, the customer can get it twice.
 
 A send that succeeds means that Meta accepted the message, not that it was delivered. It can still fail later: Meta then sends a webhook with the status `failed`, whose `id` is the `messageId` of the send and whose `errors` say why. Watch `events.statuses` for it.
+
+For a message that Meta could not deliver in time, [no status may come at all](https://developers.facebook.com/documentation/business-messaging/whatsapp/messages/send-messages#message-time-to-live-ttl): after 30 days, or 10 minutes for an authentication template, Meta drops it. If you have no `delivered` by then, take it as lost.
 
 ## Security
 

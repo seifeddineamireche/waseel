@@ -90,7 +90,7 @@ test('the example bot: understands how customers write', async () => {
   for (const wish of ['القائمة من فضلك', 'واش عندكم اليوم؟', 'بكم السعر', 'والأسعار', 'Menu!']) {
     assert.equal(((await say(text(wish))).interactive as Interactive).type, 'list', wish);
   }
-  assert.match(((await say(text('وقتاش تفتحو؟'))).text as { body: string }).body, /نفتح/);
+  for (const wish of ['وقتاش تفتحو؟', 'وقتاش تفتحوا']) assert.match(((await say(text(wish))).text as { body: string }).body, /نفتح/, wish);
   for (const wish of ['حاب نهدر مع الموظف', 'السعر غلط، نحب نهدر مع موظف']) {
     const [card] = (await say(text(wish))).contacts as { phones: object[] }[];
     assert.deepEqual(card?.phones, [{ phone: '+213 550 12 34 56', wa_id: '213550123456' }], wish);

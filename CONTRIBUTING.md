@@ -29,7 +29,7 @@ npm run build
 ## Adding a message type or a webhook field
 
 1. Add the request shape in `src/client.ts`, validating every documented limit and reporting all issues together with `MessageInputError`.
-2. Send it with `requestJson()` and turn a non-2xx answer into an error with `graphError()`.
+2. Send it with `#send()`, or `#sendInteractive()` for an interactive message. They add the reply, the callback data, the Messaging account and the retries, and turn a refusal into a `WhatsAppApiError`.
 3. For an incoming type, extend the parser in `src/webhook.ts`. An unknown type must stay `unsupported`, never throw.
 4. Add tests with fixtures shaped like the documented examples: the exact URL, headers and body, each limit at its boundary, and the error paths.
 5. Update the README and `CHANGELOG.md`. `README.ar.md` is the same text in Arabic, with the same examples. If you do not write Arabic, change only the example there and say so in the pull request.

@@ -60,7 +60,7 @@ export interface MediaTransferOptions {
 }
 
 export interface DownloadMediaOptions extends MediaTransferOptions {
-  /** Refuse a larger file. Default: 104857600 (100 MB), the most that Meta lets a user send. */
+  /** Refuse a larger file. Default: 104857600 (100 MB), the largest that Meta passes on from a user. */
   maxBytes?: number | undefined;
 }
 

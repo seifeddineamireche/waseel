@@ -160,7 +160,7 @@ test('matchKeywords: empty text and no rules give undefined', () => {
 
 test('createKeywordRouter: matches like matchKeywords', () => {
   const route = createKeywordRouter([
-    { id: 'price', keywords: ['سعر'] },
+    { id: 'price', keywords: ['سعر'], match: undefined, attachedLetters: undefined },
     { id: 'hi', keywords: ['hello'], match: 'exact' }
   ]);
   assert.equal(route('كم السعر؟'), undefined);

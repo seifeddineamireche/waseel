@@ -53,7 +53,13 @@ export class WhatsAppApiError extends WaseelError {
   constructor(
     status: number,
     message: string,
-    details: { code?: number; subcode?: number; fbtraceId?: string; details?: string; body?: unknown } = {},
+    details: {
+      code?: number | undefined;
+      subcode?: number | undefined;
+      fbtraceId?: string | undefined;
+      details?: string | undefined;
+      body?: unknown;
+    } = {},
     options?: { cause?: unknown }
   ) {
     super(message, options);

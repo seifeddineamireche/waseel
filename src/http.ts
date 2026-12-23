@@ -23,9 +23,9 @@ export interface JsonResponse {
 
 export interface FetchOptions {
   /** fetch implementation. Default: the global fetch. */
-  fetch?: typeof fetch;
+  fetch?: typeof fetch | undefined;
   /** Timeout of each request, in milliseconds: an integer from 1 to 2147483647. Default 30000. */
-  timeoutMs?: number;
+  timeoutMs?: number | undefined;
 }
 
 export interface ResolvedFetchOptions {
@@ -79,13 +79,13 @@ export async function requestJson(request: JsonRequest, options: ResolvedFetchOp
   const headers: Record<string, string> = { Accept: 'application/json', ...request.headers };
   if (request.token !== undefined) headers['Authorization'] = `Bearer ${request.token}`;
   if (request.body !== undefined) headers['Content-Type'] = 'application/json';
-  const json = request.body === undefined ? undefined : JSON.stringify(request.body);
+  const content = request.body === undefined ? {} : { body: JSON.stringify(request.body) };
   const { fetch: send, timeoutMs } = options; // called without a receiver, which some native fetches refuse
   const signal = AbortSignal.timeout(timeoutMs);
   let response: Response;
   let text: string;
   try {
-    response = await send(request.url, { method: request.method, headers, body: json, redirect: 'manual', signal });
+    response = await send(request.url, { method: request.method, headers, ...content, redirect: 'manual', signal });
     text = withoutToken(await response.text(), request.token);
   } catch (err) {
     throw transportError(err, signal.aborted ? timeoutMs : undefined, request.token);

@@ -75,7 +75,7 @@ export interface KeywordRule {
    * 'exact': the whole message equals the keyword.
    * 'prefix': the message starts with the keyword, as whole words.
    */
-  match?: KeywordMatchMode;
+  match?: KeywordMatchMode | undefined;
   /**
    * Also match the keyword when Arabic letters are written attached in front of it: و or ف ("and",
    * "so"), then ب or ل ("with", "for"), then the article ال, where ل + ال is written لل. With this,
@@ -86,7 +86,7 @@ export interface KeywordRule {
    * matches "بكرة" (tomorrow), and "كم" matches "مرحبا بكم". So use it only for a keyword that does not
    * become another word with و ف ب ل in front, and list the forms you want for the others.
    */
-  attachedLetters?: boolean;
+  attachedLetters?: boolean | undefined;
 }
 
 export interface KeywordMatch {

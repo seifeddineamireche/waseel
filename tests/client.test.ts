@@ -293,6 +293,51 @@ const DOCUMENTED_COMPONENTS: Record<string, NonNullable<TemplateMessage['compone
   'group invite': [{ type: 'body', parameters: [{ type: 'group_id', group_id: '<GROUP_ID>' }] }]
 };
 
+test('an optional field that is undefined is the same as one left out', async () => {
+  // tsconfig.json has exactOptionalPropertyTypes, so the type checker also has to accept these.
+  const no = undefined;
+  const { client, calls } = setup(() => json({ success: true, ...OK_BODY }), {
+    apiVersion: no,
+    baseUrl: no,
+    messagingAccountId: no,
+    timeoutMs: no
+  });
+  await client.sendText(TO, 'hi', { previewUrl: no, replyTo: no });
+  await client.sendTemplate(TO, { name: 'n', language: { code: 'ar', policy: no }, components: no }, { replyTo: no });
+  const buttons = [{ id: '1', title: 'Yes' }];
+  await client.sendButtons(TO, { body: 'b', buttons, header: no, footer: no, replyTo: no });
+  const sections = [{ title: no, rows: [{ id: '1', title: 'Row', description: no }] }];
+  await client.sendList(TO, { body: 'b', buttonText: 'Open', sections, header: no, footer: no, replyTo: no });
+  await client.sendMedia(TO, { type: 'image', id: '5', link: no, caption: no, filename: no, voice: no, replyTo: no });
+  await client.sendLocation(TO, { latitude: 1, longitude: 2, name: no, address: no, replyTo: no });
+  await client.markAsRead('wamid.IN', { typingIndicator: no });
+  assert.deepEqual(calls.map(({ url, body: { messaging_product: _, recipient_type: __, to: ___, ...rest } }) => ({ url, rest })), [
+    { url: URL_, rest: { type: 'text', text: { body: 'hi' } } },
+    { url: URL_, rest: { type: 'template', template: { name: 'n', language: { code: 'ar' } } } },
+    {
+      url: URL_,
+      rest: {
+        type: 'interactive',
+        interactive: {
+          type: 'button',
+          body: { text: 'b' },
+          action: { buttons: [{ type: 'reply', reply: { id: '1', title: 'Yes' } }] }
+        }
+      }
+    },
+    {
+      url: URL_,
+      rest: {
+        type: 'interactive',
+        interactive: { type: 'list', body: { text: 'b' }, action: { button: 'Open', sections: [{ rows: [{ id: '1', title: 'Row' }] }] } }
+      }
+    },
+    { url: URL_, rest: { type: 'image', image: { id: '5' } } },
+    { url: URL_, rest: { type: 'location', location: { latitude: '1', longitude: '2' } } },
+    { url: URL_, rest: { status: 'read', message_id: 'wamid.IN' } }
+  ]);
+});
+
 test('sendTemplate: every documented kind of component can be written, and is sent as given', async () => {
   const { client, calls } = setup();
   for (const [kind, components] of Object.entries(DOCUMENTED_COMPONENTS)) {

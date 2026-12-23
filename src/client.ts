@@ -54,16 +54,16 @@ export interface WhatsAppClientOptions extends FetchOptions {
   /** Id of the sending WhatsApp Business phone number (not the phone number itself). */
   phoneNumberId: string;
   /** Graph API version such as `v27.0`. Default: DEFAULT_GRAPH_API_VERSION. */
-  apiVersion?: string;
+  apiVersion?: string | undefined;
   /** Default `https://graph.facebook.com`. It may have a path, but no query, fragment or credentials. */
-  baseUrl?: string;
+  baseUrl?: string | undefined;
   /**
    * Id of the Messaging account that pays for the messages, sent as `messaging_account_id`. Set it when
    * your token reaches more than one Messaging account of the phone number: without it Meta may bill
    * another account or refuse the message. Leave it out when the token reaches only one.
    * https://developers.facebook.com/documentation/business-messaging/whatsapp/account-model-evolution/messaging
    */
-  messagingAccountId?: string;
+  messagingAccountId?: string | undefined;
 }
 
 /**
@@ -88,13 +88,13 @@ export interface SendResult {
 
 export interface SendTextOptions {
   /** Ask WhatsApp to render a preview of the first URL (it must start with http:// or https://). */
-  previewUrl?: boolean;
+  previewUrl?: boolean | undefined;
   /** Id (`wamid...`) of a received message to reply to (sent as `context.message_id`). */
-  replyTo?: string;
+  replyTo?: string | undefined;
 }
 
 export interface ReplyOption {
-  replyTo?: string;
+  replyTo?: string | undefined;
 }
 
 /** Media by uploaded id (recommended by Meta) or by public link. Exactly one of them. */
@@ -111,17 +111,17 @@ export type TemplateMediaRef = { id: string; link?: undefined } | { link: string
  *   timestamp in milliseconds, such as Date.now() + 86_400_000.
  */
 export type TemplateParameter =
-  | { type: 'text'; text: string; parameter_name?: string }
+  | { type: 'text'; text: string; parameter_name?: string | undefined }
   | {
       type: 'currency';
       currency: { fallback_value: string; code: string; amount_1000: number };
-      parameter_name?: string;
+      parameter_name?: string | undefined;
     }
-  | { type: 'date_time'; date_time: { fallback_value: string }; parameter_name?: string }
+  | { type: 'date_time'; date_time: { fallback_value: string }; parameter_name?: string | undefined }
   | { type: 'image'; image: TemplateMediaRef }
   | { type: 'video'; video: TemplateMediaRef }
-  | { type: 'document'; document: TemplateMediaRef & { filename?: string } }
-  | { type: 'location'; location: { latitude: string; longitude: string; name?: string; address?: string } }
+  | { type: 'document'; document: TemplateMediaRef & { filename?: string | undefined } }
+  | { type: 'location'; location: { latitude: string; longitude: string; name?: string | undefined; address?: string | undefined } }
   | { type: 'payload'; payload: string }
   | { type: 'coupon_code'; coupon_code: string }
   | { type: 'limited_time_offer'; limited_time_offer: { expiration_time_ms: number } }
@@ -157,7 +157,7 @@ export type TemplateComponent =
       index: string | number;
       parameters: TemplateParameter[];
     }
-  | { type: 'button'; sub_type: 'voice_call'; index?: string | number; parameters: TemplateParameter[] };
+  | { type: 'button'; sub_type: 'voice_call'; index?: string | number | undefined; parameters: TemplateParameter[] };
 
 /**
  * The cards of a carousel template, next to its `body` component.
@@ -172,8 +172,8 @@ export interface TemplateMessage {
   /** Name of an approved template. */
   name: string;
   /** Language code such as `ar` or `en_US`, or `{ code, policy }`. */
-  language: string | { code: string; policy?: 'deterministic' };
-  components?: (TemplateComponent | TemplateCarousel)[];
+  language: string | { code: string; policy?: 'deterministic' | undefined };
+  components?: (TemplateComponent | TemplateCarousel)[] | undefined;
 }
 
 export interface ReplyButton {
@@ -185,18 +185,18 @@ export interface SendButtonsInput extends ReplyOption {
   body: string;
   buttons: ReplyButton[];
   /** Text header. */
-  header?: string;
-  footer?: string;
+  header?: string | undefined;
+  footer?: string | undefined;
 }
 
 export interface ListRow {
   id: string;
   title: string;
-  description?: string;
+  description?: string | undefined;
 }
 
 export interface ListSection {
-  title?: string;
+  title?: string | undefined;
   rows: ListRow[];
 }
 
@@ -206,8 +206,8 @@ export interface SendListInput extends ReplyOption {
   buttonText: string;
   sections: ListSection[];
   /** Text header. */
-  header?: string;
-  footer?: string;
+  header?: string | undefined;
+  footer?: string | undefined;
 }
 
 export type OutgoingMediaType = 'image' | 'video' | 'audio' | 'document' | 'sticker';
@@ -215,22 +215,22 @@ export type OutgoingMediaType = 'image' | 'video' | 'audio' | 'document' | 'stic
 export interface SendMediaInput extends ReplyOption {
   type: OutgoingMediaType;
   /** Id of uploaded media. Meta recommends it over `link`. Give exactly one of `id` and `link`. */
-  id?: string;
+  id?: string | undefined;
   /** Public URL of the media. */
-  link?: string;
+  link?: string | undefined;
   /** Allowed for image, video and document only. */
-  caption?: string;
+  caption?: string | undefined;
   /** Allowed for document only. Include the extension. */
-  filename?: string;
+  filename?: string | undefined;
   /** Audio only: send as a voice message (`audio.voice`). https://developers.facebook.com/docs/whatsapp/cloud-api/messages/audio-messages */
-  voice?: boolean;
+  voice?: boolean | undefined;
 }
 
 export interface SendLocationInput extends ReplyOption {
   latitude: number;
   longitude: number;
-  name?: string;
-  address?: string;
+  name?: string | undefined;
+  address?: string | undefined;
 }
 
 export interface MarkAsReadOptions {
@@ -238,7 +238,7 @@ export interface MarkAsReadOptions {
    * Also show the typing indicator. It stays until you send a reply or 25 seconds pass.
    * https://developers.facebook.com/docs/whatsapp/cloud-api/typing-indicators
    */
-  typingIndicator?: boolean;
+  typingIndicator?: boolean | undefined;
 }
 
 const API_VERSION_PATTERN = /^v\d+\.\d+$/;

@@ -37,7 +37,12 @@ test('README examples pass the type checker', () => {
   );
   assert.ok(files.size >= 3);
   const options: ts.CompilerOptions = {
+    // What `tsc --init` turns on in a new project.
     strict: true,
+    noUncheckedIndexedAccess: true,
+    exactOptionalPropertyTypes: true,
+    verbatimModuleSyntax: true,
+    isolatedModules: true,
     noEmit: true,
     skipLibCheck: true,
     target: ts.ScriptTarget.ES2022,

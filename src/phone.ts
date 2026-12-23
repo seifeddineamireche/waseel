@@ -6,7 +6,7 @@ export interface NormalizePhoneOptions {
    * national numbers: those written with a leading 0, such as 0501234567, and those whose length
    * is given in `nationalNumberLength`. waseel never guesses a country.
    */
-  defaultCountryCode?: string;
+  defaultCountryCode?: string | undefined;
   /**
    * How many digits a national number has, not counting a leading 0 that is only dialled inside
    * the country: 9 for 0501234567 in Saudi Arabia, `[8, 9]` where landlines are shorter. Needs
@@ -20,7 +20,7 @@ export interface NormalizePhoneOptions {
    *
    * A number from another country that has the same length and no plus sign is read as national too.
    */
-  nationalNumberLength?: number | readonly number[];
+  nationalNumberLength?: number | readonly number[] | undefined;
 }
 
 // Arabic-Indic digits (U+0660-U+0669) and Extended Arabic-Indic / Persian digits (U+06F0-U+06F9).

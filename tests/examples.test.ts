@@ -138,6 +138,23 @@ test('the example bot: a choice that Meta delivers late does not replace a newer
   assert.equal(bot.sent.length, sent + 1);
 });
 
+test('the example bot: a choice that Meta delivers late does not open an order again that is closed', async () => {
+  const from = { from: '213550000010' };
+  const now = Math.floor(Date.now() / 1000);
+  const at = (seconds: number): object => ({ timestamp: String(now + seconds) });
+  await say({ ...tap('list_reply', 'mhajeb'), ...at(-60) }, from);
+  assert.match(((await say({ ...location, ...at(-30) }, from)).text as { body: string }).body, /استلمنا طلبك: محاجب/);
+  const sent = bot.sent.length;
+  await bot.deliver({ messages: [{ id: 'wamid.LATE2', ...from, ...tap('list_reply', 'chorba'), ...at(-120) }] });
+  // The next answer shows that the late choice was read, and that no order is open.
+  const next = await say({ ...location, ...at(0) }, from);
+  assert.equal(next.type, 'interactive');
+  assert.equal(bot.sent.length, sent + 1);
+  // A new choice opens a new order.
+  await say({ ...tap('list_reply', 'chorba'), ...at(1) }, from);
+  assert.match(((await say({ ...location, ...at(2) }, from)).text as { body: string }).body, /استلمنا طلبك: شوربة فريك/);
+});
+
 test('the example bot: takes an order also when the clock of the server is hours behind', async () => {
   const from = { from: '213550000009' };
   const inFourHours = { timestamp: String(Math.floor(Date.now() / 1000) + 4 * 60 * 60) };

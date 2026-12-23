@@ -59,7 +59,7 @@ const route = createKeywordRouter([
 ]);
 
 /**
- * The open order of each customer, with the last dish they chose, and the time in which a location belongs to it.
+ * The last order of each customer, with the last dish they chose, and the time in which a location belongs to it.
  * This and what comes below is only in memory: use a database in production.
  * @type {Map<string, { id: string, dish: string, from: Date, until: Date }>}
  */
@@ -84,7 +84,7 @@ async function answer(to, user, message) {
   const order = orders.get(user);
   const isOpen = order !== undefined && message.timestamp >= order.from && message.timestamp < order.until;
   if (message.type === 'location' && isOpen) {
-    orders.delete(user);
+    orders.set(user, { ...order, until: order.from }); // closed, but kept to know an older choice that comes late
     console.log('new order:', order.id, order.dish, message.latitude, message.longitude); // tell your kitchen here
     // Every status of this message brings the order number back, so a failure can be matched to the order.
     await client

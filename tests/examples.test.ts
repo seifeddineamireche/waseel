@@ -5,8 +5,8 @@ import { connect } from 'node:net';
 import { ServerProcess, VERIFY_TOKEN, until } from './server-process.js';
 import { path, typeProblems } from './type-check.js';
 
-const FILE = path('examples/bot.js');
-const code = readFileSync(FILE, 'utf8');
+const codeOf = (file: string): string => readFileSync(path(`examples/${file}`), 'utf8');
+const code = codeOf('bot.js');
 const env = Object.fromEntries(
   readFileSync(path('examples/env.example'), 'utf8')
     .split(/\r?\n/)
@@ -14,13 +14,15 @@ const env = Object.fromEntries(
     .map((line) => [line.slice(0, line.indexOf('=')), line.slice(line.indexOf('=') + 1)])
 );
 
-test('the example bot passes the type checker', () => {
-  assert.deepEqual(typeProblems(new Map([[FILE, code]])), []);
+test('the examples pass the type checker', () => {
+  assert.deepEqual(typeProblems(new Map(['bot.js', 'try.js'].map((file) => [path(`examples/${file}`), codeOf(file)]))), []);
 });
 
-test('examples/env.example names every variable that the bot reads, and holds no value', () => {
-  const read = [...code.matchAll(/env\('(\w+)'\)|process\.env\.(\w+)/g)].map((match) => match[1] ?? match[2]);
-  assert.deepEqual(Object.keys(env).sort(), [...new Set(read)].sort());
+test('examples/env.example names every variable that the examples read, and holds no value', () => {
+  const read = (file: string): string[] =>
+    [...new Set([...codeOf(file).matchAll(/env\('(\w+)'\)|process\.env\.(\w+)/g)].map((match) => match[1] ?? match[2] ?? ''))].sort();
+  assert.deepEqual(read('bot.js'), Object.keys(env).sort());
+  assert.deepEqual(read('try.js'), Object.keys(env).filter((name) => name !== 'SUPPORT_PHONE').sort());
   assert.deepEqual(Object.values(env).filter((value) => value !== ''), ['3000'], 'only the port');
 });
 
@@ -264,5 +266,55 @@ test('the example bot: ends by itself when it is asked to stop', { skip: process
     silent.destroy();
   } finally {
     stopped.stop();
+  }
+});
+
+test('examples/try.js: sends one message of each kind to the first person who writes, and says what became of them', async () => {
+  const trial = new ServerProcess(codeOf('try.js'), { PORT: '0' });
+  try {
+    await trial.start();
+    const now = String(Math.floor(Date.now() / 1000));
+    const from = '213550000002';
+    const hello = { id: 'wamid.1', timestamp: now, from, ...text('سلام') };
+    assert.equal(await trial.deliver({ messages: [hello, hello] }), 200);
+    await until(() => trial.logged.includes('Now tap a button'));
+    const kinds = trial.sent.map((sent) => (sent.interactive as Interactive | undefined)?.type ?? sent.type ?? sent.status);
+    assert.deepEqual(kinds, ['read', 'reaction', 'text', 'button', 'list', 'cta_url', 'location', 'contacts', 'document', 'location_request_message']);
+    assert.ok(trial.sent.every(({ to, message_id }) => to === `+${from}` || message_id === 'wamid.1'));
+    assert.deepEqual(trial.sent[8]?.document, { id: 'MEDIA', caption: 'ملف مرفوع', filename: 'تجربة.txt' });
+    assert.match(trial.logged, /received: text of 4 characters\naccepted by Meta: read mark\naccepted by Meta: reaction\naccepted by Meta: text\n/);
+
+    const failed = { id: 'wamid.B', status: 'failed', timestamp: now, biz_opaque_callback_data: 'buttons', errors: [{ code: 131026, title: 'Message undeliverable' }] };
+    await trial.deliver({ statuses: [failed, { id: 'wamid.C', status: 'sent', timestamp: now }] });
+    await until(() => trial.logged.includes('sent: reaction'));
+    assert.match(trial.logged, /failed: buttons [^]*131026[^]*Message undeliverable[^]*sent: reaction/);
+
+    const photo = { id: 'wamid.2', timestamp: now, from, type: 'image', image: { id: '7', mime_type: 'image/jpeg', url: 'https://lookaside.fbsbx.com/whatsapp_business/attachments/?mid=7' } };
+    const answers = [{ ...photo, id: 'wamid.3', ...tap('button_reply', 'yes') }, { ...photo, id: 'wamid.4', ...location }, photo];
+    await trial.deliver({ messages: answers });
+    await until(() => trial.logged.includes('bytes'));
+    assert.match(trial.logged, /received: a tap on x yes\nreceived: location 36\.7538 3\.0588\nreceived: image image\/jpeg 7 bytes\n/);
+    // Someone else who writes to the number gets nothing.
+    await trial.deliver({ messages: [{ ...hello, id: 'wamid.5', from: '213550000003' }] });
+    await until(() => trial.logged.split('received: text').length > 2);
+    assert.equal(trial.sent.length, kinds.length);
+  } finally {
+    trial.stop();
+  }
+});
+
+test('examples/try.js: names what Meta refuses, and a wrong phone number id', async () => {
+  const trial = new ServerProcess(codeOf('try.js'), { PORT: '0' });
+  try {
+    await trial.start();
+    const message = { id: 'wamid.1', timestamp: String(Math.floor(Date.now() / 1000)), from: '213550000001', ...text('سلام') };
+    await trial.deliver({ metadata: { display_phone_number: '1', phone_number_id: '42' }, messages: [message] });
+    await until(() => trial.logged.includes('WHATSAPP_PHONE_NUMBER_ID is not'));
+    assert.match(trial.logged, /WHATSAPP_PHONE_NUMBER_ID is not the number you wrote to, which has the id 42\n/);
+    await trial.deliver({ messages: [message] });
+    await until(() => trial.logged.includes('Now tap a button'));
+    assert.equal(trial.logged.match(/REFUSED: [a-z ]+ - .*HTTP 500/g)?.length, 9, trial.logged);
+  } finally {
+    trial.stop();
   }
 });

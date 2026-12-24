@@ -10,18 +10,21 @@ export const SECRET = 'example-app-secret';
 export const VERIFY_TOKEN = 'example-verify-token';
 
 // In place of the Graph API: it reports what was sent, refuses a recipient that ends in 1, and takes its time
-// with a list for one that ends in 5. A stopped test run leaves no server and no folder behind.
+// with a list for one that ends in 5. It takes any upload, and has one file to download. A stopped test run
+// leaves no server and no folder behind.
 const FAKE_FETCH = `import { rmSync as removeFolder } from 'node:fs';
 removeFolder(new URL('.', import.meta.url), { recursive: true, force: true }); // the program is in memory now
 process.on('disconnect', () => process.exit());
 process.channel.unref();
-globalThis.fetch = async (_url, init) => {
+globalThis.fetch = async (url, init) => {
+  if (String(url).endsWith('/media')) return Response.json({ id: 'MEDIA' });
+  if (init.method === 'GET') return new Response('a photo', { headers: { 'Content-Type': 'image/jpeg' } });
   const body = JSON.parse(init.body);
-  const to = body.to ?? body.recipient;
+  const to = body.to ?? body.recipient ?? ''; // a read mark has none
   if (to.endsWith('5') && body.interactive?.type === 'list') await new Promise((resolve) => setTimeout(resolve, 300));
   process.send(body);
   const refused = to.endsWith('1');
-  return Response.json(refused ? {} : { messages: [{ id: 'wamid.OUT' }] }, { status: refused ? 500 : 200 });
+  return Response.json(refused ? {} : { messages: [{ id: 'wamid.OUT' }], success: true }, { status: refused ? 500 : 200 });
 };
 `;
 

@@ -268,6 +268,35 @@ test('requestJson: the token is sent as a bearer token and kept out of the answe
   await assert.rejects(requestJson({ ...request, token: 't' }, failing.options), /request failed: fetch failed/);
 });
 
+test('requestJson: an error that leads to many objects is searched for the token quickly', async () => {
+  const token = 'EAAJB1x2y3z4';
+  // As the error of axios, which leads to its agent, all open sockets and their requests.
+  const linked = (count: number, last: object): Error => {
+    const sockets = Array.from({ length: count }, (_, id) => ({ id, agent: {} }));
+    for (const socket of sockets) socket.agent = { sockets: [...sockets] };
+    return Object.assign(new Error('socket hang up'), { sockets, last });
+  };
+  const failing = [
+    { error: linked(12, { bytes: Buffer.from(token) }), withheld: false },
+    { error: linked(500, new Map([['a', new Set([{ header: `Bearer ${token}` }])]])), withheld: true },
+    { error: linked(1, new Array(200_000).fill(0)), withheld: true }, // too long to search
+    { error: linked(1, new Set(Array.from({ length: 200_000 }, (_, i) => i))), withheld: true }
+  ];
+  const start = performance.now();
+  for (const { error, withheld } of failing) {
+    const { options } = mockFetch(() => {
+      throw error;
+    });
+    await assert.rejects(requestJson({ method: 'GET', url: URL_X, headers: {}, token }, options), (err: unknown) => {
+      assert.ok(err instanceof WhatsAppApiError);
+      assert.equal(/details withheld/.test(err.message), withheld, err.message);
+      assert.equal(err.cause === undefined, withheld);
+      return true;
+    });
+  }
+  assert.ok(performance.now() - start < 2000, `took ${performance.now() - start} ms`);
+});
+
 test('requestJson: on Bun, an error is kept back when only the inspect of Bun shows the token in it', async () => {
   const token = 'EAAJB1x2y3z4';
   const { options } = mockFetch(() => {

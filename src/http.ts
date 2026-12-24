@@ -78,16 +78,41 @@ function withoutToken(text: string, token: string | undefined): string {
   return quotesToken(text, token) ? text.replaceAll(token, '[access token]') : text;
 }
 
+/** More than any real error holds. Going through this many takes about a tenth of a second. */
+const MAX_SEARCHED = 100_000;
+
+/**
+ * Whether the token is anywhere in an object, however deep: a logger that writes JSON goes deeper than the console.
+ * Each object is read once. An error of axios leads to every open connection, and inspect, which shows an object
+ * again on each way to it, can take seconds there.
+ */
+function holdsToken(root: unknown, token: string | undefined): boolean {
+  const found = new Set([root]);
+  for (const value of found) {
+    if (typeof value === 'string' && quotesToken(value, token)) return true;
+    // The environment of the process often has the token, and says nothing about the error.
+    if (typeof value !== 'object' || value === null || value === globalThis.process || ArrayBuffer.isView(value)) continue;
+    const isList = Array.isArray(value);
+    const isCollection = value instanceof Map || value instanceof Set;
+    if (found.size + (isList ? value.length : isCollection ? value.size : 0) > MAX_SEARCHED) return true; // not searched to the end
+    if (isCollection) for (const entry of [...value].flat()) found.add(entry);
+    for (const key of Reflect.ownKeys(value)) {
+      found.add(key);
+      found.add(Object.getOwnPropertyDescriptor(value, key)?.value); // does not call a getter
+    }
+  }
+  return false;
+}
+
 /** Whether the token is in what a log would show of an error. */
 function showsToken(err: unknown, token: string | undefined): boolean {
   // On Bun, this inspect shows a Headers or Request object as empty, and the one that the console uses does not.
   const { Bun } = globalThis as { Bun?: { inspect: typeof inspect } };
-  // A logger that writes JSON goes deeper than the console does, and does not shorten a long text.
-  const everything = { depth: 20, maxStringLength: Infinity };
   try {
+    if (holdsToken(err, token)) return true;
     // A Headers or Request object shows its content only with customInspect, and other objects can hide some with it.
     return [inspect, Bun?.inspect].some((show) =>
-      [true, false].some((customInspect) => show !== undefined && quotesToken(show(err, { ...everything, customInspect }), token))
+      [true, false].some((customInspect) => show !== undefined && quotesToken(show(err, { depth: 5, customInspect }), token))
     );
   } catch {
     return true; // The error has an inspect method that throws.

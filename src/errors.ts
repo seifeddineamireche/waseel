@@ -15,8 +15,8 @@ export class WaseelError extends Error {
 }
 
 /**
- * A setting is missing or malformed: an option of the client, `timeoutMs`, a secret or verify token,
- * `defaultCountryCode`, or keyword rules that cannot work. Also a media file on a host that is not allowed.
+ * A setting is missing or malformed: an option of the client, `timeoutMs`, a secret or verify token, the limit of
+ * readRawBody, `defaultCountryCode`, or keyword rules that cannot work. Also a media file on a host that is not allowed.
  */
 export class ConfigurationError extends WaseelError {}
 
@@ -79,7 +79,7 @@ export class WhatsAppApiError extends WaseelError {
   }
 }
 
-/** A webhook failed its signature or verify-token check, or is not a WhatsApp webhook. */
+/** A webhook failed its signature or verify-token check, is too large, or is not a WhatsApp webhook. */
 export class WebhookVerificationError extends WaseelError {}
 
 /** Written out, because a minifier renames classes. A class of yours that extends one of these has its own name. */

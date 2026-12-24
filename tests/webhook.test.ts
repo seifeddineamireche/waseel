@@ -1,10 +1,13 @@
 import assert from 'node:assert/strict';
 import { createHmac } from 'node:crypto';
-import type { IncomingHttpHeaders } from 'node:http';
+import { createServer, request as httpRequest, type IncomingHttpHeaders } from 'node:http';
+import type { AddressInfo } from 'node:net';
+import { Readable } from 'node:stream';
 import { test } from 'node:test';
 import { ConfigurationError, WebhookVerificationError } from '../src/errors.js';
 import {
   parseWebhook,
+  readRawBody,
   verifySignature,
   verifySubscription,
   verifyWebhook,
@@ -226,6 +229,102 @@ test('verifySignature throws on a blank app secret and never returns true', () =
   const body = '{"a":1}';
   assert.throws(() => verifySignature(body, sign(body, ''), ''), ConfigurationError);
   assert.throws(() => verifySignature(body, sign(body, ' '), ' '), ConfigurationError);
+});
+
+// ---- readRawBody ----------------------------------------------------------------------------
+
+test('readRawBody gives the exact bytes, however they were cut', async () => {
+  const bytes = Buffer.from(JSON.stringify(envelope({ contacts: [{ profile: { name: 'سيف 🎉' } }] })));
+  for (const size of [1, 2, 3, 7, bytes.length]) {
+    const pieces = Array.from({ length: Math.ceil(bytes.length / size) }, (_, i) => bytes.subarray(i * size, (i + 1) * size));
+    const body = await readRawBody(Readable.from(pieces));
+    assert.ok(Buffer.isBuffer(body));
+    assert.deepEqual(body, bytes, `pieces of ${size}`);
+    assert.equal(verifySignature(body, sign(bytes), SECRET), true);
+  }
+  // What a stream with setEncoding('utf8') gives, and plain bytes that are not a Buffer.
+  assert.deepEqual(await readRawBody(Readable.from(['{"a":', '"سيف"}'])), Buffer.from('{"a":"سيف"}'));
+  assert.deepEqual(await readRawBody(Readable.from([new Uint8Array([1, 2]), new Uint8Array([3])])), Buffer.from([1, 2, 3]));
+});
+
+test('readRawBody stops at the limit, which is 4 MB unless you say otherwise', async () => {
+  const MB = Buffer.alloc(1024 * 1024);
+  assert.equal((await readRawBody(Readable.from([MB, MB, MB, MB]))).length, 4 * MB.length);
+  let given = 0;
+  const endless = (function* () {
+    for (;;) {
+      given++;
+      yield MB;
+    }
+  })();
+  await assert.rejects(readRawBody(Readable.from(endless, { highWaterMark: 1 })), {
+    name: 'WebhookVerificationError',
+    message: 'the webhook body is larger than 4194304 bytes'
+  });
+  assert.ok(given < 10, `it took ${given} MB`);
+  assert.equal((await readRawBody(Readable.from([Buffer.alloc(5)]), 5)).length, 5);
+  await assert.rejects(readRawBody(Readable.from([Buffer.alloc(5), Buffer.alloc(1)]), 5), /larger than 5 bytes/);
+});
+
+test('readRawBody: a limit that is not a number of bytes is a wrong setting, not a body without a limit', async () => {
+  for (const maxBytes of [NaN, Infinity, 0, -1, 1.5, '4mb', null]) {
+    await assert.rejects(readRawBody(Readable.from([Buffer.alloc(1)]), maxBytes as number), {
+      name: 'ConfigurationError',
+      message: 'maxBytes must be a whole number from 1'
+    });
+  }
+});
+
+test('readRawBody says so when there is nothing to read, or it is not a stream', async () => {
+  const gone = Readable.from([Buffer.from('{}')]);
+  gone.resume();
+  await new Promise((resolve) => gone.once('end', resolve));
+  for (const stream of [Readable.from([]), gone]) {
+    await assert.rejects(readRawBody(stream), { name: 'WebhookVerificationError', message: /^the webhook body is empty: .*express\.json\(\)/ });
+  }
+  for (const other of [undefined, null, {}, { object: 'whatsapp_business_account' }, '{}', Buffer.from('{}')]) {
+    await assert.rejects(readRawBody(other as never), { name: 'WebhookVerificationError', message: /give the request itself/ }, String(other));
+  }
+});
+
+test('readRawBody with a request of node:http: a sender that stops, or sends too much, is only an error, which can be answered', async () => {
+  const results: unknown[] = [];
+  const server = createServer(async (req, res) => {
+    try {
+      const body = await readRawBody(req, 100);
+      results.push(body.length);
+      res.writeHead(200).end();
+    } catch (err) {
+      results.push(err);
+      if (!res.headersSent) res.writeHead(401, { Connection: 'close' }).end();
+    }
+  });
+  await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
+  const { port } = server.address() as AddressInfo;
+  const send = (length: number, bytes: number, stop = false): Promise<number | undefined> =>
+    new Promise((resolve) => {
+      const req = httpRequest({ port, host: '127.0.0.1', method: 'POST', headers: { 'Content-Length': length }, agent: false });
+      let status: number | undefined;
+      req.once('close', () => resolve(status)).once('error', () => {});
+      req.once('response', (res) => {
+        status = res.statusCode;
+        res.resume();
+      });
+      req.write(Buffer.alloc(bytes), () => (stop ? req.destroy() : undefined));
+      if (!stop) req.end();
+    });
+  try {
+    assert.equal(await send(100, 100), 200);
+    assert.ok([401, undefined].includes(await send(101, 101)), 'the system may drop the answer when the connection closes');
+    assert.equal(await send(100, 50, true), undefined);
+    for (let i = 0; i < 100 && results.length < 3; i++) await new Promise((resolve) => setTimeout(resolve, 20));
+    assert.equal(results[0], 100);
+    assert.match(String(results[1]), /^WebhookVerificationError: the webhook body is larger than 100 bytes$/);
+    assert.equal((results[2] as NodeJS.ErrnoException).code, 'ECONNRESET');
+  } finally {
+    server.closeAllConnections();
+    server.close();
+  }
 });
 
 // ---- verifyWebhook --------------------------------------------------------------------------

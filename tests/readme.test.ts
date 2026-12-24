@@ -127,7 +127,7 @@ test('README server: a body over the limit is refused, and the connection is clo
   );
   assert.ok(closedByServer, 'the connection was left open');
   // The system may drop the answer when the connection closes while the body is still being sent.
-  if (answer !== '') assert.match(answer, /^HTTP\/1\.1 413 /);
+  if (answer !== '') assert.match(answer, /^HTTP\/1\.1 401 /);
   await assertStillServing();
 });
 

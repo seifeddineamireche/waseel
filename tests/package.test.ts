@@ -43,6 +43,7 @@ test('the package exports every public name, and nothing internal', () => {
     'normalizeArabic',
     'normalizePhone',
     'parseWebhook',
+    'readRawBody',
     'safeEqual',
     'serviceWindowEndsAt',
     'verifySignature',

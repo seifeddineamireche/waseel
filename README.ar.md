@@ -89,6 +89,7 @@ import {
   WhatsAppClient,
   WebhookVerificationError,
   createKeywordRouter,
+  readRawBody,
   verifySubscription,
   verifyWebhook,
   type IncomingMessage
@@ -105,7 +106,6 @@ const route = createKeywordRouter([
   { id: 'how-much', keywords: ['كم'] } // كلمة كاملة، فالتحية "مرحبا بكم" لا تطابقها
 ]);
 
-const MAX_BODY_BYTES = 4 * 1024 * 1024; // قد يصل حجم الطلب إلى 3 ميغابايت
 const seen = new Set<string>(); // استعمل في الإنتاج مخزنًا مشتركًا تنتهي صلاحية ما فيه
 
 async function handleMessage(message: IncomingMessage): Promise<void> {
@@ -127,15 +127,7 @@ createServer(async (req, res) => {
       return void res.writeHead(200, { 'Content-Type': 'text/plain' }).end(challenge);
     }
 
-    // مخزن مؤقت واحد يكبر عند الحاجة: قائمة القطع قد تأخذ من الذاكرة مئات أضعاف حجم الطلب
-    let buffer = Buffer.alloc(0);
-    let size = 0;
-    for await (const chunk of req) {
-      if (size + chunk.length > MAX_BODY_BYTES) return void res.writeHead(413, { Connection: 'close' }).end();
-      if (size + chunk.length > buffer.length) buffer = Buffer.concat([buffer], 2 * (size + chunk.length));
-      size += chunk.copy(buffer, size);
-    }
-    const body = buffer.subarray(0, size);
+    const body = await readRawBody(req); // تتوقف عند 4 ميغابايت، لأن أي شخص يستطيع أن يطلب هذا العنوان
     const events = verifyWebhook({ body, headers: req.headers }, process.env.WHATSAPP_APP_SECRET!);
     res.writeHead(200).end(); // أجب بسرعة، ثم اعمل
 
@@ -151,7 +143,7 @@ createServer(async (req, res) => {
     }
   } catch (err) {
     console.error(err instanceof Error ? err.message : err); // يذكر أيضًا أن المفتاح السري أو رمز التحقق خاطئ
-    if (!res.headersSent) res.writeHead(err instanceof WebhookVerificationError ? 401 : 500).end();
+    if (!res.headersSent) res.writeHead(err instanceof WebhookVerificationError ? 401 : 500, { Connection: 'close' }).end();
   }
 }).listen(3000);
 ```
@@ -162,7 +154,7 @@ createServer(async (req, res) => {
 
 تجد بوتًا كاملًا لمطعم، يعرض قائمة الطعام ويستلم طلبات الزبائن ويسألهم عن موقع التوصيل، في [`examples/bot.js`](examples/bot.js).
 
-أبقِ في خادمك على `try` وعلى الحد الأقصى للحجم وعلى المخزن المؤقت الواحد (`buffer`): الخطأ الذي يفلت من دالة async يوقف البرنامج، وأي شخص يستطيع أن يطلب هذا العنوان، لأن التوقيع لا يُفحص إلا بعد قراءة الجسم. وبعد أن تجيب بـ 200 لا تعتمد على أن تعيد Meta إرسال الـ webhook: سلّم العمل إلى طابور (queue) إذا كنت لا تحتمل ضياع رسالة.
+أبقِ في خادمك على `try`: الخطأ الذي يفلت من دالة async يوقف البرنامج. وأبقِ على حد أقصى لحجم الجسم: أي شخص يستطيع أن يطلب هذا العنوان، لأن التوقيع لا يُفحص إلا بعد قراءة الجسم. وبعد أن تجيب بـ 200 لا تعتمد على أن تعيد Meta إرسال الـ webhook: سلّم العمل إلى طابور (queue) إذا كنت لا تحتمل ضياع رسالة.
 
 في `message.from` رقم هاتف المرسل، ويقبله `sendText` كما هو. وقد يغيب إذا كان للمستخدم اسم مستخدم في WhatsApp، فأرسل عندها إلى `message.userId` كما في المثال. وللتعرّف على الشخص استعمل `message.userId` أيضًا كما تنصح Meta، فهو موجود مع رقم الهاتف وبدونه. ويتغير عندما يغيّر الشخص رقمه، فتعطيك رسالة من نوع `system` القيمة `newUserId`، ومعها `previousUserId` إذا كانت Meta تعرفها، فحدّث ما خزّنته. والرقم الجديد في `newWaId`. فإذا غاب فاحذف الرقم الذي خزّنته وأرسل إلى `newUserId`، لأن الرقم القديم قد يصير لشخص آخر. والرسالة التي لها `groupId` كُتبت في مجموعة، و`from` هو من كتبها، فالرد على `from` يصل إليه وحده.
 
@@ -273,6 +265,7 @@ if (message.type === 'image') {
 وهذه الدوال تقوم بالعمل:
 
 - الدالة **<code dir="ltr">verifySubscription(query, verifyToken)</code>** تفحص `hub.mode` و`hub.verify_token` في زمن ثابت، وترجع `hub.challenge` لتجيب به.
+- الدالة **<code dir="ltr">readRawBody(req, maxBytes?)</code>** تقرأ جسم الطلب في خادم `node:http`، كما في المثال أعلاه. وإذا زاد الجسم على 4 ميغابايت، أو على قيمة `maxBytes` التي تعطيها، رمت `WebhookVerificationError` ولم تقرأ الباقي. أجب عندها بالترويسة <code dir="ltr">Connection: close</code> كما في المثال، وإلا استطاع المرسل أن يبقي الاتصال مفتوحًا. أما مع أطر العمل فاستعمل طريقتها: انظر `body` أدناه.
 - الدالة **<code dir="ltr">verifyWebhook({ body, headers }, appSecret)</code>** تفحص `X-Hub-Signature-256`، وهي <code dir="ltr">sha256=</code> يليها HMAC-SHA256 للجسم الخام، ومفتاحه هو المفتاح السري للتطبيق. وتفحصها **قبل** أن تحلّل أي شيء. والتوقيع الخاطئ أو الناقص يرمي `WebhookVerificationError`.
   - الدالة <code dir="ltr">verifySignature(rawBody, signatureHeader, appSecret)</code> تقوم بهذا الفحص وحده. والترويسة هي <code dir="ltr">req.headers['x-hub-signature-256']</code> في Node وExpress، أو <code dir="ltr">request.headers.get('x-hub-signature-256')</code> من طلب Fetch. ولا ترمي هذه الدالة خطأ إذا كان التوقيع خاطئًا، بل ترجع `true` أو `false`، وعليك أن ترفض الطلب إذا رجعت `false`.
   - القراءة وحدها في <code dir="ltr">parseWebhook(payload)</code>: ترجع الرسائل والحالات من جسم سبق أن تحققت منه. أعطها الكائن الذي ترجعه `JSON.parse`، لا الجسم الخام.

@@ -86,6 +86,7 @@ import {
   WhatsAppClient,
   WebhookVerificationError,
   createKeywordRouter,
+  readRawBody,
   verifySubscription,
   verifyWebhook,
   type IncomingMessage
@@ -102,7 +103,6 @@ const route = createKeywordRouter([
   { id: 'how-much', keywords: ['كم'] } // a whole word, so not "مرحبا بكم"
 ]);
 
-const MAX_BODY_BYTES = 4 * 1024 * 1024; // Meta's webhooks can be up to 3 MB
 const seen = new Set<string>(); // use a shared store with an expiry in production
 
 async function handleMessage(message: IncomingMessage): Promise<void> {
@@ -124,15 +124,7 @@ createServer(async (req, res) => {
       return void res.writeHead(200, { 'Content-Type': 'text/plain' }).end(challenge);
     }
 
-    // One buffer that grows: a list of chunks can take hundreds of times the size of the body.
-    let buffer = Buffer.alloc(0);
-    let size = 0;
-    for await (const chunk of req) {
-      if (size + chunk.length > MAX_BODY_BYTES) return void res.writeHead(413, { Connection: 'close' }).end();
-      if (size + chunk.length > buffer.length) buffer = Buffer.concat([buffer], 2 * (size + chunk.length));
-      size += chunk.copy(buffer, size);
-    }
-    const body = buffer.subarray(0, size);
+    const body = await readRawBody(req); // stops at 4 MB, because anyone can call this address
     const events = verifyWebhook({ body, headers: req.headers }, process.env.WHATSAPP_APP_SECRET!);
     res.writeHead(200).end(); // answer quickly, then work
 
@@ -148,7 +140,7 @@ createServer(async (req, res) => {
     }
   } catch (err) {
     console.error(err instanceof Error ? err.message : err); // also names a wrong secret or verify token
-    if (!res.headersSent) res.writeHead(err instanceof WebhookVerificationError ? 401 : 500).end();
+    if (!res.headersSent) res.writeHead(err instanceof WebhookVerificationError ? 401 : 500, { Connection: 'close' }).end();
   }
 }).listen(3000);
 ```
@@ -159,7 +151,7 @@ To see more of it on your phone, stop your server and run [`examples/try.js`](ex
 
 A complete bot, with a menu, orders and the location of the customer, is in [`examples/bot.js`](examples/bot.js).
 
-Keep the `try`, the size limit and the single buffer in your own server: an error that escapes an async handler stops the process, and anyone can call this URL, because the signature can only be checked once the body has been read. After a 200, do not count on Meta sending the webhook again: hand the work to a queue if you cannot afford to lose a message.
+Keep the `try` in your own server: an error that escapes an async handler stops the process. And keep a limit on the size of the body: anyone can call this URL, because the signature can only be checked once the body has been read. After a 200, do not count on Meta sending the webhook again: hand the work to a queue if you cannot afford to lose a message.
 
 `message.from` is the sender's phone number, which `sendText` accepts as it is. It can be missing for a user who has a WhatsApp username. Send to `message.userId` then, as the example does. To recognize a person, use `message.userId` too, as Meta advises: it is there with or without a phone number. It changes when they change their number, and a message of type `system` then gives you `newUserId` and, when Meta knows it, `previousUserId`, so update what you stored. Their new number is in `newWaId`. When it is missing, delete the number you stored and write to `newUserId`: the old number can belong to someone else later. A message with a `groupId` was written in a group, and `from` is the person who wrote it, so replying to `from` would answer them privately.
 
@@ -269,6 +261,7 @@ Your webhook URL must be public and use HTTPS with a valid certificate, not a se
 These functions do the work:
 
 - **`verifySubscription(query, verifyToken)`** checks `hub.mode` and `hub.verify_token` in constant time, and returns `hub.challenge` for you to send back.
+- **`readRawBody(req, maxBytes?)`** reads the body of a request of `node:http`, as in the example above. A body of more than 4 MB, or of more than the `maxBytes` you give, throws `WebhookVerificationError`, and the rest is not read. Answer with `Connection: close` then, as the example does, or the sender can keep the connection open. Behind a framework, use its own way: see `body` below.
 - **`verifyWebhook({ body, headers }, appSecret)`** checks `X-Hub-Signature-256`, which is `sha256=` followed by the HMAC-SHA256 of the raw body, keyed with your app secret. It checks this **before** it parses anything. A bad or missing signature throws `WebhookVerificationError`.
   - `verifySignature(rawBody, signatureHeader, appSecret)` does the check alone. The header is `req.headers['x-hub-signature-256']` in Node and Express, or `request.headers.get('x-hub-signature-256')` of a Fetch request. It does not throw for a wrong signature: it returns `true` or `false`, and you must refuse the request when it is `false`.
   - `parseWebhook(payload)` reads the messages and statuses of a body you have already verified. Give it the object from `JSON.parse`, not the raw body.

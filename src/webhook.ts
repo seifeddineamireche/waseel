@@ -1,7 +1,7 @@
 import { createHash, createHmac } from 'node:crypto';
 import { types } from 'node:util';
 import { checkSetting } from './checks.js';
-import { WebhookVerificationError } from './errors.js';
+import { ConfigurationError, WebhookVerificationError } from './errors.js';
 import { bodyBytes, getHeader, isReader, safeEqual } from './http.js';
 import type { HeadersSource, RawBody, ValueReader } from './http.js';
 
@@ -918,6 +918,37 @@ export function verifySubscription(
     throw new WebhookVerificationError('hub.challenge is missing, or not text as in the address');
   }
   return challenge;
+}
+
+/**
+ * Reads the raw body of a webhook request of `node:http`, for verifyWebhook. Behind a framework use what it has for
+ * raw bodies. Throws WebhookVerificationError for an empty body, and for one of more than `maxBytes` bytes, without
+ * reading the rest: answer with the header `Connection: close` then, or the sender can keep the connection open.
+ *
+ * Anyone can call the URL of a webhook, and the signature can only be checked once the body has been read. The default
+ * limit of 4 MB leaves room for the 3 MB that Meta's webhooks can have:
+ * https://developers.facebook.com/documentation/business-messaging/whatsapp/webhooks/overview
+ */
+export async function readRawBody(request: AsyncIterable<Uint8Array | string>, maxBytes = 4 * 1024 * 1024): Promise<Buffer> {
+  if (!Number.isSafeInteger(maxBytes) || maxBytes < 1) throw new ConfigurationError('maxBytes must be a whole number from 1');
+  if (typeof (request as Partial<typeof request> | null | undefined)?.[Symbol.asyncIterator] !== 'function') {
+    throw new WebhookVerificationError('the webhook body cannot be read: give the request itself, and not its body');
+  }
+  // One buffer that grows: a list of chunks can take hundreds of times the size of the body.
+  let buffer = Buffer.alloc(0);
+  let size = 0;
+  for await (const chunk of request) {
+    const bytes = typeof chunk === 'string' ? Buffer.from(chunk, 'utf8') : chunk;
+    const end = size + bytes.length;
+    if (end > maxBytes) throw new WebhookVerificationError(`the webhook body is larger than ${maxBytes} bytes`);
+    if (end > buffer.length) buffer = Buffer.concat([buffer], Math.min(2 * end, maxBytes));
+    buffer.set(bytes, size);
+    size = end;
+  }
+  if (size === 0) {
+    throw new WebhookVerificationError('the webhook body is empty: if Meta sent this, something has read it before, such as express.json()');
+  }
+  return buffer.subarray(0, size);
 }
 
 /**

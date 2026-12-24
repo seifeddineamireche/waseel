@@ -22,6 +22,7 @@ import {
   createKeywordRouter,
   isWithinServiceWindow,
   normalizePhone,
+  readRawBody,
   verifySubscription,
   verifyWebhook
 } from 'waseel';
@@ -184,8 +185,6 @@ function handle(message) {
   void done.then(() => last.get(user)?.id === message.id && last.delete(user));
 }
 
-const MAX_BODY_BYTES = 4 * 1024 * 1024; // Meta's webhooks can be up to 3 MB
-
 const server = createServer(async (req, res) => {
   // Keep everything inside the try: an error that escapes an async handler stops the process.
   try {
@@ -196,15 +195,8 @@ const server = createServer(async (req, res) => {
       return void res.writeHead(200, { 'Content-Type': 'text/plain' }).end(challenge);
     }
 
-    // One buffer that grows: a list of chunks can take hundreds of times the size of the body.
-    let buffer = Buffer.alloc(0);
-    let size = 0;
-    for await (const chunk of req) {
-      if (size + chunk.length > MAX_BODY_BYTES) return void res.writeHead(413, { Connection: 'close' }).end();
-      if (size + chunk.length > buffer.length) buffer = Buffer.concat([buffer], 2 * (size + chunk.length));
-      size += chunk.copy(buffer, size);
-    }
-    const events = verifyWebhook({ body: buffer.subarray(0, size), headers: req.headers }, APP_SECRET);
+    const body = await readRawBody(req); // stops at 4 MB, because anyone can call this address
+    const events = verifyWebhook({ body, headers: req.headers }, APP_SECRET);
     res.writeHead(200).end(); // answer quickly, then work
 
     for (const { status, callbackData, id, errors } of events.statuses) {
@@ -214,7 +206,7 @@ const server = createServer(async (req, res) => {
     events.messages.forEach(handle);
   } catch (err) {
     report(err);
-    if (!res.headersSent) res.writeHead(err instanceof WebhookVerificationError ? 401 : 500).end();
+    if (!res.headersSent) res.writeHead(err instanceof WebhookVerificationError ? 401 : 500, { Connection: 'close' }).end();
   }
 });
 

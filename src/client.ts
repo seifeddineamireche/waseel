@@ -453,6 +453,10 @@ function checkBaseUrl(value: unknown): string {
   }
   // The API path is added at the end, so it would become part of a query or fragment.
   if (/[?#]/.test(text)) throw new ConfigurationError('baseUrl must not contain a query or fragment');
+  // Other hosts can have such a path of their own.
+  if (url.hostname === 'graph.facebook.com' && /^\/+v\d/i.test(url.pathname)) {
+    throw new ConfigurationError('baseUrl must not contain the version: give it as apiVersion');
+  }
   return text;
 }
 
@@ -554,6 +558,9 @@ export class WhatsAppClient {
     const recipient = this.#recipient(to, issues);
     template = inputOf(issues, template);
     opts = optionsOf(issues, opts);
+    for (const name of ['replyTo', 'callbackData', 'identityKeyHash'] as const) {
+      if ((template as SendOptions)[name] !== undefined) issues.push(`${name} goes in the third argument`);
+    }
     checkRequiredText(issues, 'template name', template.name, MESSAGE_LIMITS.templateName);
     if (!isBlank(template.name) && !TEMPLATE_NAME_PATTERN.test(template.name)) {
       issues.push('template name may contain only lowercase letters a-z, digits and underscores');
@@ -581,7 +588,7 @@ export class WhatsAppClient {
   async sendButtons(to: string, input: SendButtonsInput): Promise<SendResult> {
     const issues: string[] = [];
     const recipient = this.#recipient(to, issues);
-    input = inputOf(issues, input);
+    input = inputOf(issues, input, arguments[2]);
     checkRequiredText(issues, 'body', input.body, MESSAGE_LIMITS.buttonsBody);
     checkOptionalText(issues, 'footer', input.footer, MESSAGE_LIMITS.footer);
     if (typeof input.header === 'string' && isBlank(input.header)) issues.push('header must be a non-empty string');
@@ -609,7 +616,7 @@ export class WhatsAppClient {
   async sendUrlButton(to: string, input: SendUrlButtonInput): Promise<SendResult> {
     const issues: string[] = [];
     const recipient = this.#recipient(to, issues);
-    input = inputOf(issues, input);
+    input = inputOf(issues, input, arguments[2]);
     checkRequiredText(issues, 'body', input.body, MESSAGE_LIMITS.urlButtonBody);
     checkRequiredText(issues, 'buttonText', input.buttonText, MESSAGE_LIMITS.urlButtonText);
     if (typeof input.url !== 'string' || !isWebAddress(input.url)) {
@@ -632,7 +639,7 @@ export class WhatsAppClient {
   async sendLocationRequest(to: string, input: SendLocationRequestInput): Promise<SendResult> {
     const issues: string[] = [];
     const recipient = this.#recipient(to, issues);
-    input = inputOf(issues, input);
+    input = inputOf(issues, input, arguments[2]);
     checkRequiredText(issues, 'body', input.body, MESSAGE_LIMITS.locationRequestBody);
     checkSendOptions(issues, input);
     fail(issues);
@@ -648,7 +655,7 @@ export class WhatsAppClient {
   async sendContactRequest(to: string, input: SendContactRequestInput): Promise<SendResult> {
     const issues: string[] = [];
     const recipient = this.#recipient(to, issues);
-    input = inputOf(issues, input);
+    input = inputOf(issues, input, arguments[2]);
     checkRequiredText(issues, 'body', input.body);
     checkSendOptions(issues, input);
     fail(issues);
@@ -665,7 +672,7 @@ export class WhatsAppClient {
   async sendList(to: string, input: SendListInput): Promise<SendResult> {
     const issues: string[] = [];
     const recipient = this.#recipient(to, issues);
-    input = inputOf(issues, input);
+    input = inputOf(issues, input, arguments[2]);
     checkRequiredText(issues, 'body', input.body, MESSAGE_LIMITS.listBody);
     checkRequiredText(issues, 'buttonText', input.buttonText, MESSAGE_LIMITS.listButtonText);
     checkOptionalText(issues, 'header', input.header, MESSAGE_LIMITS.listHeaderText);
@@ -721,7 +728,7 @@ export class WhatsAppClient {
   async sendMedia(to: string, input: SendMediaInput): Promise<SendResult> {
     const issues: string[] = [];
     const recipient = this.#recipient(to, issues);
-    input = inputOf(issues, input);
+    input = inputOf(issues, input, arguments[2]);
     const types: OutgoingMediaType[] = ['image', 'video', 'audio', 'document', 'sticker'];
     const knownType = types.includes(input.type);
     if (!knownType) issues.push(`type must be one of ${types.join(', ')}`);
@@ -749,7 +756,7 @@ export class WhatsAppClient {
   async sendLocation(to: string, input: SendLocationInput): Promise<SendResult> {
     const issues: string[] = [];
     const recipient = this.#recipient(to, issues);
-    input = inputOf(issues, input);
+    input = inputOf(issues, input, arguments[2]);
     if (!Number.isFinite(input.latitude) || Math.abs(input.latitude) > 90) {
       issues.push('latitude must be a number between -90 and 90');
     }
@@ -772,7 +779,7 @@ export class WhatsAppClient {
   async sendContacts(to: string, input: SendContactsInput): Promise<SendResult> {
     const issues: string[] = [];
     const recipient = this.#recipient(to, issues);
-    input = inputOf(issues, input);
+    input = inputOf(issues, input, arguments[2]);
     const cards = requiredEntriesOf(issues, 'contacts', input.contacts, MESSAGE_LIMITS.contactsMax);
     const contacts = cards.map((contact, i) => contactCard(issues, contact, `contact ${i + 1}`));
     checkSendOptions(issues, input);
@@ -793,6 +800,7 @@ export class WhatsAppClient {
     const recipient = this.#recipient(to, issues);
     checkRequiredText(issues, 'messageId', messageId);
     checkRequiredText(issues, 'emoji', emoji);
+    if (String(emoji).startsWith('wamid.')) issues.push('emoji is the id of a message: give the id first, and then the emoji');
     fail(issues);
     return this.#send(recipient, 'reaction', { reaction: { message_id: messageId, emoji } });
   }
@@ -807,6 +815,7 @@ export class WhatsAppClient {
     const issues: string[] = [];
     checkRequiredText(issues, 'messageId', messageId);
     const { typingIndicator } = optionsOf(issues, opts);
+    if (typingIndicator && typeof typingIndicator !== 'boolean') issues.push('typingIndicator must be true or false');
     fail(issues);
     const body: Record<string, unknown> = { messaging_product: 'whatsapp', status: 'read', message_id: messageId };
     if (typingIndicator === true) body.typing_indicator = { type: 'text' };
@@ -865,7 +874,10 @@ export class WhatsAppClient {
    * https://developers.facebook.com/documentation/business-messaging/whatsapp/business-phone-numbers/media#download-media
    */
   async downloadMedia(media: string | MediaSource, opts: DownloadMediaOptions = {}): Promise<DownloadedMedia> {
-    const { mediaId, url, phoneNumberId }: MediaSource = typeof media === 'string' ? { mediaId: media } : fieldsOf(media);
+    const source: MediaSource = typeof media === 'string' ? { mediaId: media } : fieldsOf(media);
+    const { mediaId } = source;
+    // A message that comes back from a database can have null in place of undefined.
+    const [url, phoneNumberId] = [source.url ?? undefined, source.phoneNumberId ?? undefined];
     const issues: string[] = [];
     checkMediaId(issues, mediaId);
     const { maxBytes = DEFAULT_MAX_DOWNLOAD_BYTES } = optionsOf(issues, opts);

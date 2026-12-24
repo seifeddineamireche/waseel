@@ -16,9 +16,14 @@ export function fieldsOf<T extends object>(input: T): T {
   return asRecord(input) === undefined ? ({} as T) : input;
 }
 
-/** The input of a message. Anything else in its place, such as its first field, is named before the fields that are missing then. */
-export function inputOf<T extends object>(issues: string[], input: T): T {
+/**
+ * The input of a message. Anything else in its place, such as its first field, is named before the fields that are
+ * missing then. So is an object in `extra`, the argument after it: that is where sendText and sendTemplate take
+ * their options, and here a reply or an identity check would be lost without a word.
+ */
+export function inputOf<T extends object>(issues: string[], input: T, extra?: unknown): T {
   if (input && asRecord(input) === undefined) issues.push('the second argument must be an object with the fields of the message');
+  if (asRecord(extra) !== undefined) issues.push('there is no third argument here: put its fields in the second one');
   return fieldsOf(input);
 }
 

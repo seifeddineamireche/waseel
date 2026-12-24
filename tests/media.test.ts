@@ -301,9 +301,12 @@ test('downloadMedia: an incoming message is downloaded from its own address, or 
   await assert.rejects(deleted.client.downloadMedia(message), { name: 'WhatsAppApiError', status: 404, message: 'Not found' });
   assert.equal(deleted.calls.length, 3, 'asked again only once');
 
-  const noAddress = setup([() => json({ url: FILE }), () => file('abc')]);
-  await noAddress.client.downloadMedia({ mediaId: MEDIA_ID, url: undefined });
-  assert.deepEqual(urls(noAddress.calls), [LOOKUP, FILE]);
+  // null is what a database can make of undefined.
+  for (const url of [undefined, null as never]) {
+    const noAddress = setup([() => json({ url: FILE }), () => file('abc')]);
+    await noAddress.client.downloadMedia({ mediaId: MEDIA_ID, url, phoneNumberId: url });
+    assert.deepEqual(urls(noAddress.calls), [LOOKUP, FILE]);
+  }
 });
 
 test('downloadMedia: a message to another of your numbers is looked up with that number', async () => {

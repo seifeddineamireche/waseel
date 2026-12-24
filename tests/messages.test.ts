@@ -72,6 +72,30 @@ test('callbackData goes with every kind of message, next to replyTo', async () =
   }
 });
 
+test('options in the place where another method takes them are refused, because they would be lost', async () => {
+  type Send = (...args: unknown[]) => Promise<SendResult>;
+  const inputs: Partial<Record<keyof WhatsAppClient, object>> = {
+    sendButtons: { body: 'b', buttons },
+    sendList: { body: 'b', buttonText: 'Open', sections: [{ rows: buttons }] },
+    sendUrlButton: { body: 'b', buttonText: 'Open', url: 'https://example.com' },
+    sendLocationRequest: { body: 'b' },
+    sendContactRequest: { body: 'b' },
+    sendMedia: { type: 'image', id: '1' },
+    sendLocation: { latitude: 1, longitude: 2 },
+    sendContacts: { contacts: [{ formattedName: 'n' }] }
+  };
+  for (const [name, input] of Object.entries(inputs)) {
+    const send = (client[name as keyof WhatsAppClient] as unknown as Send).bind(client);
+    assert.deepEqual(await issuesOf(() => send(TO, input, { identityKeyHash: 'x' })), ['there is no third argument here: put its fields in the second one'], name);
+    for (const none of [undefined, null, 0]) await sentBy(() => send(TO, input, none)); // such as the index that forEach gives
+  }
+  const template = { name: 't', language: 'ar' };
+  for (const field of ['replyTo', 'callbackData', 'identityKeyHash']) {
+    assert.deepEqual(await issuesOf(() => client.sendTemplate(TO, { ...template, [field]: 'x' })), [`${field} goes in the third argument`]);
+    await sentBy(() => client.sendTemplate(TO, { ...template, [field]: undefined }));
+  }
+});
+
 test('identityKeyHash goes with every kind of message', async () => {
   for (const send of kinds) {
     const sent = await sentBy(() => send(TO, { identityKeyHash: 'DF2lS5v2W6x=' }));

@@ -105,7 +105,9 @@ test('constructor: each refusal says what is wrong', () => {
     [{ baseUrl: 'https://' }, /baseUrl is not a valid URL/],
     [{ baseUrl: 'https://user@proxy.test' }, /baseUrl must not contain a user name or password/],
     [{ baseUrl: 'https://:secret@proxy.test' }, /baseUrl must not contain a user name or password/],
-    [{ baseUrl: 'https://proxy.test/?to=' }, /baseUrl must not contain a query or fragment/]
+    [{ baseUrl: 'https://proxy.test/?to=' }, /baseUrl must not contain a query or fragment/],
+    [{ baseUrl: 'https://graph.facebook.com/v21.0' }, /baseUrl must not contain the version: give it as apiVersion/],
+    [{ baseUrl: 'https://Graph.Facebook.com//v21.0/' }, /baseUrl must not contain the version: give it as apiVersion/]
   ];
   for (const [options, message] of cases) {
     const input = options && { accessToken: TOKEN, phoneNumberId: PHONE_ID, ...options };
@@ -991,6 +993,14 @@ test('markAsRead: typing indicator option', async () => {
     message_id: 'wamid.IN',
     typing_indicator: { type: 'text' }
   });
+});
+
+test('sendReaction and markAsRead: a mistake that would go unnoticed is refused', async () => {
+  const { client, calls } = setup();
+  await assert.rejects(client.sendReaction('+966501234567', '👍', 'wamid.IN'), { name: 'MessageInputError', message: /emoji is the id of a message: give the id first, and then the emoji/ });
+  // The value of Meta's own field, which is not the one of this option.
+  await assert.rejects(client.markAsRead('wamid.IN', { typingIndicator: { type: 'text' } as never }), { name: 'MessageInputError', message: /typingIndicator must be true or false/ });
+  assert.equal(calls.length, 0);
 });
 
 test('markAsRead: blank id refused, a 2xx without success throws', async () => {

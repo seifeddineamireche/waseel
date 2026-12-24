@@ -32,7 +32,7 @@ npm run build
 2. Send it with `#send()`, or `#sendInteractive()` for an interactive message. They add the reply, the callback data, the Messaging account and the retries, and turn a refusal into a `WhatsAppApiError`.
 3. For an incoming type, extend the parser in `src/webhook.ts`. An unknown type must stay `unsupported`, never throw.
 4. Add tests with fixtures shaped like the documented examples: the exact URL, headers and body, each limit at its boundary, and the error paths.
-5. Update the README and `CHANGELOG.md`. `README.ar.md` is the same text in Arabic, with the same examples. If you do not write Arabic, change only the example there and say so in the pull request.
+5. Update the README and `CHANGELOG.md`, where a change goes under the version marked `(unreleased)`. If there is none, add it at the top. `README.ar.md` is the same text in Arabic, with the same examples. If you do not write Arabic, change only the example there and say so in the pull request.
 
 ## Before opening a pull request
 
@@ -42,11 +42,16 @@ npm run build
 
 ## Releasing (for the maintainer)
 
-npm does not let you change the README or the changelog of a version once it is published, so first:
+npm does not let you change the README or the changelog of a version once it is published. It also records the commit, and the links on its page go to the files on `main`. So `main` comes first:
 
-1. In `CHANGELOG.md`, put the date in place of `(unreleased)`.
-2. For the first release, in `README.md` and `README.ar.md`, make the Install section start with `npm install waseel`, and remove "not on npm yet" there and under Limits. The first lines of `CHANGELOG.md` and of `SECURITY.md` say it too.
-3. Look at the list of files from `npm pack --dry-run`, then run `npm publish`, which first runs the type check, the tests and the build.
-4. Tag the commit with the version, such as `v0.1.0`, and push the tag.
+1. Raise the version in `package.json` and `package-lock.json`, for example with `npm version 0.1.1 --no-git-tag-version`. The first release has its version already.
+2. In `CHANGELOG.md`, put the date in place of `(unreleased)`.
+3. For the first release only:
+   - in `README.md` and `README.ar.md`, put `npm install waseel` in place of all that the Install section says before "waseel is an ES module", except that it needs Node.js 20 or later. Remove "Not on npm yet" under Limits;
+   - in `CHANGELOG.md`, remove "Not published to npm yet" from the first lines;
+   - in `SECURITY.md`, write under Supported versions that the latest version on npm is supported.
+4. Commit these changes, push them to `main`, and wait until the CI has passed.
+5. On that commit, with nothing left to commit, look at the list of files from `npm pack --dry-run`. Then run `npm publish`, which first runs the type check, the tests and the build.
+6. Tag the same commit with the version, such as `v0.1.1`, and push the tag.
 
 By contributing you agree that your work is released under the MIT license.

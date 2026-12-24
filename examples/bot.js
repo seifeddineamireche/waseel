@@ -115,7 +115,7 @@ async function answer(to, user, message) {
       });
       return;
     default:
-      // Many photos at once, or a question in several short messages: greet only after the last one.
+      // Many photos at once, or a question in several short messages: when they come together, greet only after the last one.
       if (last.get(user)?.id !== message.id) return;
       await client.sendButtons(to, {
         body: `أهلا${message.contactName ? ` ${message.contactName}` : ''}! كيف نساعدك؟`,

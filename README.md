@@ -335,6 +335,8 @@ for await (const { name, language, status } of client.listTemplates({ messagingA
 
 All extend `WaseelError`. waseel never returns a fake result: when something is missing it throws.
 
+Catch these errors in the routes of your server. Express answers with the `status` of an error that escapes, so an expired token (401) looks as if your own user had to log in again. And an error tracker such as Sentry can leave out errors with a `status` below 500.
+
 The code `190` means that the access token has expired or is not valid. Every request fails then, until you create a new client with a new token.
 
 When the error of a send has no `code`, the message may have been sent all the same: the connection broke or the time ran out (`status` 0), a server on the way failed (such as 502), or the answer had no message id (200). If you send it again, the customer can get it twice. If you gave the message a `callbackData`, a status that brings it back later shows that Meta accepted it. If that status is `failed`, and no `delivered` or `read` comes, the message did not arrive.

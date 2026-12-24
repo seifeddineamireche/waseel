@@ -55,7 +55,7 @@ export function serviceWindowEndsAt(lastUserMessageAt: TimestampInput): Date {
  * are read as in serviceWindowEndsAt, and `now` defaults to the current time.
  * This is a local estimate; Meta's servers decide, and a send can still be refused.
  */
-export function isWithinServiceWindow(lastUserMessageAt: TimestampInput, now: Date | number = Date.now()): boolean {
+export function isWithinServiceWindow(lastUserMessageAt: TimestampInput, now: TimestampInput = Date.now()): boolean {
   const last = toEpochMs(lastUserMessageAt, 'lastUserMessageAt');
   const current = toEpochMs(now, 'now');
   // No clock is that wrong. The two are swapped, or one is not a time, such as the index that filter() gives, and

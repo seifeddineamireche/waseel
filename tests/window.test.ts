@@ -71,6 +71,14 @@ test('isWithinServiceWindow: a last message long after now is an error, and not 
   assert.equal(isWithinServiceWindow(T0 + SERVICE_WINDOW_MS - 1, T0), true);
 });
 
+test('isWithinServiceWindow: now is read in the same forms as the last message', () => {
+  const later = T0 + SERVICE_WINDOW_MS;
+  for (const now of [new Date(later), later, new Date(later).toISOString(), String(later / 1000)]) {
+    assert.equal(isWithinServiceWindow(T0, now), false);
+    assert.equal(isWithinServiceWindow(T0 + 1000, now), true);
+  }
+});
+
 test('isWithinServiceWindow: now defaults to the current time', () => {
   assert.equal(isWithinServiceWindow(Date.now() - 1000), true);
   assert.equal(isWithinServiceWindow(Date.now() - SERVICE_WINDOW_MS - 1000), false);

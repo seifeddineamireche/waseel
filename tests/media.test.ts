@@ -301,8 +301,8 @@ test('downloadMedia: an incoming message is downloaded from its own address, or 
   await assert.rejects(deleted.client.downloadMedia(message), { name: 'WhatsAppApiError', status: 404, message: 'Not found' });
   assert.equal(deleted.calls.length, 3, 'asked again only once');
 
-  // null is what a database can make of undefined.
-  for (const url of [undefined, null as never]) {
+  // null and '' are what a database can make of undefined.
+  for (const url of [undefined, null, '']) {
     const noAddress = setup([() => json({ url: FILE }), () => file('abc')]);
     await noAddress.client.downloadMedia({ mediaId: MEDIA_ID, url, phoneNumberId: url });
     assert.deepEqual(urls(noAddress.calls), [LOOKUP, FILE]);
@@ -388,13 +388,11 @@ test('downloadMedia: the access token goes to no other host', async () => {
     'https://GRAPH.facebook.com:443/me',
     'file:///etc/passwd',
     '//lookaside.fbsbx.com/file',
-    'not a url',
-    ''
+    'not a url'
   ];
   for (const url of refused) {
     const direct = setup([]);
     await assert.rejects(direct.client.downloadMedia({ mediaId: MEDIA_ID, url }), /is not a media host|not a valid URL/, url);
-    if (url === '') continue;
     const looked = setup([() => json({ url })]);
     await assert.rejects(looked.client.downloadMedia(MEDIA_ID), /is not a media host|not a valid URL/, url);
   }

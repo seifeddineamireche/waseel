@@ -46,9 +46,10 @@ export interface MediaInfo {
 /** An incoming image, video, audio, document or sticker message, or the result of getMedia. */
 export interface MediaSource {
   mediaId: string;
-  url?: string | undefined;
+  /** null is for a message that you kept in a database. */
+  url?: string | null | undefined;
   /** The number that has the media. An incoming message says which. Default: the one of the client. */
-  phoneNumberId?: string | undefined;
+  phoneNumberId?: string | null | undefined;
 }
 
 export interface MediaTransferOptions {

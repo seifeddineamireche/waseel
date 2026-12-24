@@ -883,13 +883,13 @@ export class WhatsAppClient {
   async downloadMedia(media: string | MediaSource, opts: DownloadMediaOptions = {}): Promise<DownloadedMedia> {
     const source: MediaSource = typeof media === 'string' ? { mediaId: media } : fieldsOf(media);
     const { mediaId } = source;
-    // A message that comes back from a database can have null in place of undefined.
-    const [url, phoneNumberId] = [source.url ?? undefined, source.phoneNumberId ?? undefined];
+    // A message that comes back from a database can have null or '' in place of undefined. And an incoming message has
+    // '' when the webhook did not name the number.
+    const [url, phoneNumberId] = [source.url || undefined, source.phoneNumberId || undefined];
     const issues: string[] = [];
     checkMediaId(issues, mediaId);
     const { maxBytes = DEFAULT_MAX_DOWNLOAD_BYTES } = optionsOf(issues, opts);
-    // An incoming message has "" when the webhook did not name the number.
-    const numberId = phoneNumberId === undefined || phoneNumberId === '' ? undefined : digitsOnly(issues, 'phoneNumberId', phoneNumberId);
+    const numberId = phoneNumberId === undefined ? undefined : digitsOnly(issues, 'phoneNumberId', phoneNumberId);
     if (!Number.isSafeInteger(maxBytes) || maxBytes < 1) issues.push('maxBytes must be a whole number from 1');
     fail(issues);
     const http = this.#httpFor(opts);

@@ -264,6 +264,10 @@ test('readRawBody stops at the limit, which is 4 MB unless you say otherwise', a
   assert.ok(given < 10, `it took ${given} MB`);
   assert.equal((await readRawBody(Readable.from([Buffer.alloc(5)]), 5)).length, 5);
   await assert.rejects(readRawBody(Readable.from([Buffer.alloc(5), Buffer.alloc(1)]), 5), /larger than 5 bytes/);
+  // It does not take much more memory than the body needs, and never more than the limit.
+  const grown = await readRawBody(Readable.from([40_000, 40_000, 10_000].map((length) => Buffer.alloc(length))), 100_000);
+  assert.ok(grown.buffer.byteLength <= 100_000, `${grown.buffer.byteLength}`);
+  assert.ok((await readRawBody(Readable.from([Buffer.from('{}')]))).buffer.byteLength < 1024 * 1024);
 });
 
 test('readRawBody: a limit that is not a number of bytes is a wrong setting, not a body without a limit', async () => {
@@ -289,6 +293,7 @@ test('readRawBody says so when there is nothing to read, or it is not a stream',
 
 test('readRawBody with a request of node:http: a sender that stops, or sends too much, is only an error, which can be answered', async () => {
   const results: unknown[] = [];
+  const addresses: unknown[] = [];
   const server = createServer(async (req, res) => {
     try {
       const body = await readRawBody(req, 100);
@@ -296,6 +301,7 @@ test('readRawBody with a request of node:http: a sender that stops, or sends too
       res.writeHead(200).end();
     } catch (err) {
       results.push(err);
+      addresses.push(req.socket.remoteAddress); // a server may log who sent it
       if (!res.headersSent) res.writeHead(401, { Connection: 'close' }).end();
     }
   });
@@ -303,7 +309,8 @@ test('readRawBody with a request of node:http: a sender that stops, or sends too
   const { port } = server.address() as AddressInfo;
   const send = (length: number, bytes: number, stop = false): Promise<number | undefined> =>
     new Promise((resolve) => {
-      const req = httpRequest({ port, host: '127.0.0.1', method: 'POST', headers: { 'Content-Length': length }, agent: false });
+      const req = httpRequest({ port, host: '127.0.0.1', method: 'POST', headers: { 'Content-Length': length }, agent: false, timeout: 5000 });
+      req.once('timeout', () => req.destroy());
       let status: number | undefined;
       req.once('close', () => resolve(status)).once('error', () => {});
       req.once('response', (res) => {
@@ -320,6 +327,7 @@ test('readRawBody with a request of node:http: a sender that stops, or sends too
     for (let i = 0; i < 100 && results.length < 3; i++) await new Promise((resolve) => setTimeout(resolve, 20));
     assert.equal(results[0], 100);
     assert.match(String(results[1]), /^WebhookVerificationError: the webhook body is larger than 100 bytes$/);
+    assert.equal(addresses[0], '127.0.0.1', 'the request must keep its socket');
     assert.equal((results[2] as NodeJS.ErrnoException).code, 'ECONNRESET');
   } finally {
     server.closeAllConnections();

@@ -932,12 +932,17 @@ export function verifySubscription(
 export async function readRawBody(request: AsyncIterable<Uint8Array | string>, maxBytes = 4 * 1024 * 1024): Promise<Buffer> {
   if (!Number.isSafeInteger(maxBytes) || maxBytes < 1) throw new ConfigurationError('maxBytes must be a whole number from 1');
   if (typeof (request as Partial<typeof request> | null | undefined)?.[Symbol.asyncIterator] !== 'function') {
-    throw new WebhookVerificationError('the webhook body cannot be read: give the request itself, and not its body');
+    throw new WebhookVerificationError(
+      'the webhook body cannot be read: give the request itself, as node:http gives it, and not its body. Behind a framework, give verifyWebhook the raw body that the framework has'
+    );
   }
+  // Node destroys a request when a loop over it ends early, and then req.socket is null for whoever handles the error.
+  const { iterator } = request as { iterator?: unknown };
+  const chunks: typeof request = typeof iterator === 'function' ? iterator.call(request, { destroyOnReturn: false }) : request;
   // One buffer that grows: a list of chunks can take hundreds of times the size of the body.
   let buffer = Buffer.alloc(0);
   let size = 0;
-  for await (const chunk of request) {
+  for await (const chunk of chunks) {
     const bytes = typeof chunk === 'string' ? Buffer.from(chunk, 'utf8') : chunk;
     const end = size + bytes.length;
     if (end > maxBytes) throw new WebhookVerificationError(`the webhook body is larger than ${maxBytes} bytes`);

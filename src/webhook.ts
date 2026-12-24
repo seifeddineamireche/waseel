@@ -375,7 +375,12 @@ export interface MessageStatusEvent {
   conversation:
     | { id: string | undefined; expiresAt: Date | undefined; originType: string | undefined }
     | undefined;
-  /** `pricing`, when the payload has it. */
+  /**
+   * `pricing`, when the payload has it: Meta puts it on some of the statuses of a message, so the one furthest
+   * along can be without it. Meta charges only for a delivered message. To add up what messages cost, count each `id`
+   * once (in a group, once for each participant), and only when a `delivered` or `read` has come.
+   * https://developers.facebook.com/documentation/business-messaging/whatsapp/groups/pricing#how-read-and-delivered-message-status-webhooks-are-processed
+   */
   pricing:
     | {
         /** Meta plans to deprecate this one; `type` and `category` together say the same. */
@@ -894,7 +899,7 @@ export function verifySubscription(
   const mode = pick('mode');
   if (mode === undefined) {
     throw new WebhookVerificationError(
-      'hub.mode is missing: give the parsed query, such as req.query or url.searchParams. If you do, somebody else opened the address, and not Meta'
+      'hub.mode is missing: give the parsed query, such as req.query or url.searchParams. If you do, somebody else opened the address, or a server on the way removed the query'
     );
   }
   if (mode !== 'subscribe') throw new WebhookVerificationError('hub.mode is not "subscribe"');
@@ -967,7 +972,7 @@ export function verifyWebhook(request: { body: RawBody; headers: HeadersSource }
   }
   if (!verified) {
     throw new WebhookVerificationError(
-      'invalid or missing X-Hub-Signature-256: if Meta sent this, the app secret is wrong or the body is not as it was received'
+      'invalid or missing X-Hub-Signature-256: if Meta sent this, the app secret is wrong, the body is not as it was received, or the header is not among the headers given'
     );
   }
   let payload: unknown;

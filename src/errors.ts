@@ -22,7 +22,7 @@ export class ConfigurationError extends WaseelError {}
 
 /**
  * What was given to a method is invalid, for example a button title that is too long, a phone number, an id,
- * a date, or the number in `maxBytes` or `pageSize`. `issues` lists every problem. Nothing was sent.
+ * a date, the `maxBytes` of a download, or `pageSize`. `issues` lists every problem. Nothing was sent.
  */
 export class MessageInputError extends WaseelError {
   readonly issues: string[];

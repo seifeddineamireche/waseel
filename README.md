@@ -302,7 +302,7 @@ for await (const { name, language, status } of client.listTemplates({ messagingA
 }
 ```
 
-- `listTemplates` goes through every page. `status` limits it to templates with one status, such as `APPROVED`, and each template also has its `category`, `correctCategory` (another one than its `category` when Meta is going to [change it](https://developers.facebook.com/documentation/business-messaging/whatsapp/templates/template-categorization#automatic-category-updates), often to a marketing template with another price), `quality`, `rejectedReason`, `parameterFormat` and `components` (its text, not the [values that `sendTemplate` takes](#sending-messages)). `getTemplate(id)` reads one.
+- `listTemplates` goes through every page. `status` limits it to templates with one status, such as `APPROVED`, and each template also has its `category`, `correctCategory` (the category that Meta says it should have, undefined for most templates: when it is there and is not the `category`, Meta is going to [act on it](https://developers.facebook.com/documentation/business-messaging/whatsapp/templates/template-categorization#automatic-category-updates), often by making it a marketing template with another price), `quality`, `rejectedReason`, `parameterFormat` and `components` (its text, not the [values that `sendTemplate` takes](#sending-messages)). `getTemplate(id)` reads one.
 - `messagingAccountId` is the id of your Messaging account, the former WhatsApp Business account. The API Setup panel shows it. The default is the one in the client options.
 - The token needs the `whatsapp_business_management` permission, and its system user needs access to the Messaging account. Without them Meta refuses the request, and the `code` of the `WhatsAppApiError` is `200`, which is not the HTTP status.
 - Meta allows 200 of these requests an hour by default, or [5000](https://developers.facebook.com/documentation/business-messaging/whatsapp/about-the-platform#rate-limits) to an active account with a registered phone number. Each page is one request, so do not ask before every message.
@@ -324,10 +324,10 @@ for await (const { name, language, status } of client.listTemplates({ messagingA
 
 | Error | When |
 | --- | --- |
-| `MessageInputError` | What you gave a method is invalid: a message that breaks a documented limit, a phone number, an id, a date, or the number in `maxBytes` or `pageSize`. `issues` lists every problem. Nothing was sent. |
-| `ConfigurationError` | A setting is missing or malformed: an option of the client, `timeoutMs`, a secret or verify token, `defaultCountryCode`, or keyword rules that cannot work. Also when a media file is on a host that you do not allow. |
+| `MessageInputError` | What you gave a method is invalid: a message that breaks a documented limit, a phone number, an id, a date, the `maxBytes` of a download, or `pageSize`. `issues` lists every problem. Nothing was sent. |
+| `ConfigurationError` | A setting is missing or malformed: an option of the client, `timeoutMs`, a secret or verify token, the `maxBytes` of `readRawBody`, `defaultCountryCode`, or keyword rules that cannot work. Also when a media file is on a host that you do not allow. |
 | `WhatsAppApiError` | The Graph API answered with an error, or no complete answer arrived, or a file is larger than `maxBytes`. `status` is the HTTP status, or `0` after a network error or a timeout. Build your handling on `code` and `details`, as Meta advises in its [list of codes](https://developers.facebook.com/documentation/business-messaging/whatsapp/support/error-codes). `fbtraceId` is what Meta's support asks for, and `body` holds the answer. |
-| `WebhookVerificationError` | The signature or verify token is missing or wrong, or the payload is not a WhatsApp webhook. |
+| `WebhookVerificationError` | The signature or verify token is missing or wrong, the body is empty or too large, or the payload is not a WhatsApp webhook. |
 
 All extend `WaseelError`. waseel never returns a fake result: when something is missing it throws.
 

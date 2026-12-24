@@ -306,7 +306,7 @@ for await (const { name, language, status } of client.listTemplates({ messagingA
 }
 ```
 
-- تمر `listTemplates` على كل الصفحات. ويحصرها `status` في القوالب ذات الحالة التي تحددها، مثل `APPROVED`. ولكل قالب أيضًا `category` و`correctCategory` (تختلف عن `category` عندما تنوي Meta [تغيير فئة القالب](https://developers.facebook.com/documentation/business-messaging/whatsapp/templates/template-categorization#automatic-category-updates)، وغالبًا إلى قالب تسويقي بسعر آخر) و`quality` و`rejectedReason` و`parameterFormat` و`components` (نص القالب، لا [القيم التي تعطيها لـ `sendTemplate`](#إرسال-الرسائل)). وتقرأ <code dir="ltr">getTemplate(id)</code> قالبًا واحدًا.
+- تمر `listTemplates` على كل الصفحات. ويحصرها `status` في القوالب ذات الحالة التي تحددها، مثل `APPROVED`. ولكل قالب أيضًا `category` و`correctCategory` (الفئة التي ترى Meta أنها الصحيحة للقالب، وهي `undefined` في معظم القوالب: فإذا وُجدت وكانت غير `category` فإن Meta [ستتخذ إجراءً](https://developers.facebook.com/documentation/business-messaging/whatsapp/templates/template-categorization#automatic-category-updates)، وغالبًا ما تحوّله إلى قالب تسويقي بسعر آخر) و`quality` و`rejectedReason` و`parameterFormat` و`components` (نص القالب، لا [القيم التي تعطيها لـ `sendTemplate`](#إرسال-الرسائل)). وتقرأ <code dir="ltr">getTemplate(id)</code> قالبًا واحدًا.
 - القيمة `messagingAccountId` هي معرّف حساب المراسلة، وهو حساب WhatsApp Business السابق. ويظهر في قسم API Setup. وإذا لم تكتبه استُعمل الذي في خيارات الـ `client`.
 - يحتاج رمز الوصول إلى صلاحية `whatsapp_business_management`، ويحتاج مستخدم النظام الذي ولّده إلى الوصول إلى حساب المراسلة. وبدونهما ترفض Meta الطلب، ويكون `code` في `WhatsAppApiError` هو `200`، وليس هذا حالة HTTP.
 - تسمح Meta بـ 200 من هذه الطلبات في الساعة افتراضيًا، أو [5000](https://developers.facebook.com/documentation/business-messaging/whatsapp/about-the-platform#rate-limits) لحساب نشط له رقم هاتف مسجّل. وكل صفحة طلب واحد، فلا تسأل قبل كل رسالة.
@@ -330,10 +330,10 @@ for await (const { name, language, status } of client.listTemplates({ messagingA
 
 | الخطأ | متى |
 | --- | --- |
-| `MessageInputError` | ما أعطيته لإحدى الدوال غير صالح: رسالة تخالف حدًا موثقًا، أو رقم هاتف، أو معرّف، أو تاريخ، أو الرقم في `maxBytes` أو `pageSize`. وفي `issues` كل المشاكل. ولم يُرسل شيء. |
-| `ConfigurationError` | إعداد ناقص أو مشوّه: خيار من خيارات الـ `client`، أو `timeoutMs`، أو مفتاح سري، أو رمز تحقق، أو `defaultCountryCode`، أو قواعد كلمات لا يمكن أن تعمل. وأيضًا عندما يكون ملف الوسائط على مضيف لا تسمح به. |
+| `MessageInputError` | ما أعطيته لإحدى الدوال غير صالح: رسالة تخالف حدًا موثقًا، أو رقم هاتف، أو معرّف، أو تاريخ، أو `maxBytes` عند تحميل ملف، أو `pageSize`. وفي `issues` كل المشاكل. ولم يُرسل شيء. |
+| `ConfigurationError` | إعداد ناقص أو مشوّه: خيار من خيارات الـ `client`، أو `timeoutMs`، أو مفتاح سري، أو رمز تحقق، أو `maxBytes` في `readRawBody`، أو `defaultCountryCode`، أو قواعد كلمات لا يمكن أن تعمل. وأيضًا عندما يكون ملف الوسائط على مضيف لا تسمح به. |
 | `WhatsAppApiError` | أجابت Graph API بخطأ، أو لم يصل جواب كامل، أو كان الملف أكبر من `maxBytes`. وفي `status` حالة HTTP، أو `0` بعد خطأ في الشبكة أو انتهاء المهلة. ابنِ معالجتك على `code` و`details` كما تنصح Meta في [قائمة الرموز](https://developers.facebook.com/documentation/business-messaging/whatsapp/support/error-codes). ويطلب دعم Meta قيمة `fbtraceId`، وفي `body` الجواب نفسه. |
-| `WebhookVerificationError` | التوقيع أو رمز التحقق ناقص أو خاطئ، أو المحتوى ليس من webhook لـ WhatsApp. |
+| `WebhookVerificationError` | التوقيع أو رمز التحقق ناقص أو خاطئ، أو الجسم فارغ أو أكبر من الحد، أو المحتوى ليس من webhook لـ WhatsApp. |
 
 </div>
 

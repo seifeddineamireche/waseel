@@ -33,9 +33,9 @@ export interface TemplateInfo {
   /** Why Meta rejected it, such as `INVALID_FORMAT`. Undefined for the others, for which Meta writes `NONE`. */
   rejectedReason: string | undefined;
   /**
-   * The category that Meta says the template should have, undefined when it has not said so. While it differs from
-   * `category`, a change is announced: Meta turns a utility template into a marketing one, with another price, and
-   * rejects one that should be for authentication.
+   * The category that Meta says the template should have, undefined when it has not said so. While it is set and
+   * differs from `category`, a change is announced. Meta turns a utility template that should be a marketing one into
+   * one, with another price. It rejects a template that should have been for authentication.
    * https://developers.facebook.com/documentation/business-messaging/whatsapp/templates/template-categorization
    */
   correctCategory: TemplateInfo['category'];

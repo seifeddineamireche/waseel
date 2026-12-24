@@ -161,7 +161,8 @@ function handle(message) {
   // come from a business that uses the API too, and two bots would answer each other for ever.
   if (message.type === 'unsupported' && !message.errors.some(({ code }) => code === 131060)) return;
   // After an outage Meta delivers old webhooks too. When 24 hours have passed, only a template can be sent.
-  if (!isWithinServiceWindow(message.timestamp)) {
+  // The later of the two times, for a server whose clock is behind.
+  if (!isWithinServiceWindow(message.timestamp, Math.max(Date.now(), message.timestamp.getTime()))) {
     console.log('too old to answer without a template:', message.id);
     return;
   }

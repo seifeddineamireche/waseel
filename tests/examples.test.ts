@@ -157,11 +157,11 @@ test('the example bot: a choice that Meta delivers late does not open an order a
   assert.match(((await say({ ...location, ...at(2) }, from)).text as { body: string }).body, /استلمنا طلبك: شوربة فريك/);
 });
 
-test('the example bot: takes an order also when the clock of the server is hours behind', async () => {
+test('the example bot: takes an order also when the clock of the server is far behind', async () => {
   const from = { from: '213550000009' };
-  const inFourHours = { timestamp: String(Math.floor(Date.now() / 1000) + 4 * 60 * 60) };
-  await say({ ...tap('list_reply', 'mhajeb'), ...inFourHours }, from);
-  assert.match(((await say({ ...location, ...inFourHours }, from)).text as { body: string } | undefined)?.body ?? '', /استلمنا طلبك: محاجب/);
+  const later = { timestamp: String(Math.floor(Date.now() / 1000) + 30 * 60 * 60) };
+  await say({ ...tap('list_reply', 'mhajeb'), ...later }, from);
+  assert.match(((await say({ ...location, ...later }, from)).text as { body: string } | undefined)?.body ?? '', /استلمنا طلبك: محاجب/);
 });
 
 test('the example bot: serves one customer in order, and nobody waits for the answer to another', async () => {
@@ -285,7 +285,7 @@ test('examples/try.js: sends its messages to who writes the start word, and says
     assert.deepEqual(kinds, ['read', 'reaction', 'text', 'button', 'list', 'cta_url', 'location', 'contacts', 'document', 'location_request_message']);
     assert.ok(trial.sent.every(({ to, message_id }) => to === `+${from}` || message_id === 'wamid.1'));
     assert.deepEqual(trial.sent[8]?.document, { id: 'MEDIA', caption: 'ملف مرفوع', filename: 'تجربة.txt' });
-    assert.match(trial.logged, /ignored: a message from somebody[^]*ignored: waseel, written more than 24 hours ago\naccepted by Meta: read mark\naccepted by Meta: reaction\naccepted by Meta: text\n/);
+    assert.match(trial.logged, /ignored: a message from somebody[^]*ignored: waseel, written more than 24 hours ago by the clock of this computer\naccepted by Meta: read mark\naccepted by Meta: reaction\naccepted by Meta: text\n/);
 
     const failed = { id: 'wamid.B', status: 'failed', timestamp: now, biz_opaque_callback_data: 'buttons', errors: [{ code: 131026, title: 'Message undeliverable' }] };
     await trial.deliver({ statuses: [failed, { id: 'wamid.OUT', status: 'sent', timestamp: now }] });
@@ -298,8 +298,8 @@ test('examples/try.js: sends its messages to who writes the start word, and says
     await until(() => trial.logged.includes('bytes'));
     assert.match(trial.logged, /received: a tap on x yes\nreceived: location 36\.7538 3\.0588\nreceived: image image\/jpeg 7 bytes\n/);
     assert.equal(trial.sent.length, kinds.length);
-    // The start word starts it again.
-    await trial.deliver({ messages: [{ ...start, id: 'wamid.5' }] });
+    // The start word starts it again, also when the clock of the computer is far behind.
+    await trial.deliver({ messages: [{ ...start, id: 'wamid.5', timestamp: String(Number(now) + 30 * 60 * 60) }] });
     await until(() => trial.sent.length === 2 * kinds.length);
     assert.equal(trial.sent.length, 2 * kinds.length);
   } finally {

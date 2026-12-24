@@ -88,7 +88,10 @@ async function sendEachKind(to, messageId) {
     }
   }
   if (accepted > 0) console.log('Now tap a button and a row of the list on your phone, and send your location and a photo.');
-  else console.log(`Meta accepted nothing. Settle the reason above, then write ${START_WORD} again.`);
+  else {
+    console.log('Meta confirmed no message. One without a clear answer can still arrive.');
+    console.log(`Settle the reason above (after a change in .env, start this program again), then write ${START_WORD} again.`);
+  }
 }
 
 /** @param {import('waseel').IncomingMessage} message */
@@ -122,14 +125,16 @@ async function handle(message) {
   if (!to || message.groupId) return;
   if (message.type === 'text' && normalizeArabic(message.body) === START_WORD) {
     // Meta delivers what came in while the program was not running, and refuses an answer after 24 hours.
-    if (!isWithinServiceWindow(message.timestamp)) return void console.log(`ignored: ${START_WORD}, written more than 24 hours ago`);
-    if (isSending) return void console.log(`ignored: ${START_WORD}, because the messages are being sent`);
+    // The later of the two times is for a computer whose clock is behind.
+    const isOpen = isWithinServiceWindow(message.timestamp, Math.max(Date.now(), message.timestamp.getTime()));
+    if (!isOpen) return void console.log(`ignored: ${START_WORD}, written more than 24 hours ago by the clock of this computer`);
+    if (isSending) return void console.log(`ignored: ${START_WORD}, because messages are still being sent. Whoever gets none can write it again after them.`);
     testers.add(to);
     isSending = true;
     await sendEachKind(to, message.id).finally(() => (isSending = false));
   } else if (testers.has(to)) {
     await show(message).catch((err) => console.error('NOT DOWNLOADED:', reason(err)));
-  } else console.log(`ignored: a message from somebody who has not written ${START_WORD}`);
+  } else console.log(`ignored: a message from somebody who has not started with ${START_WORD} since this program runs`);
 }
 
 const MAX_BODY_BYTES = 4 * 1024 * 1024; // Meta's webhooks can be up to 3 MB
@@ -166,7 +171,7 @@ const server = createServer(async (req, res) => {
       if (message.phoneNumberId === client.phoneNumberId) await handle(message);
       else {
         console.error(`ignored: a message to the number with the id ${message.phoneNumberId}, which is not your WHATSAPP_PHONE_NUMBER_ID.`);
-        console.error('A test from the app dashboard has such an id, and then all is well. If it was your own message, correct the id.');
+        console.error('A test from the app dashboard has such an id, and then all is well. If it was your own message, correct the id in .env and start this program again.');
       }
     }
   } catch (err) {

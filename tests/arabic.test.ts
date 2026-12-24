@@ -78,6 +78,13 @@ test('a repeated ل before a last ه or ة is found in every word, and not only 
   }
 });
 
+test('matchKeywords: a rule that cannot work is an error, and not a wrong answer', () => {
+  // Read letter by letter, the first one would match any "و".
+  const rule = { id: 'delivery', keywords: 'توصيل' as unknown as string[] };
+  assert.throws(() => matchKeywords('انا و انت', [rule]), { name: 'ConfigurationError', message: /rule 0: keywords must be an array/ });
+  assert.throws(() => matchKeywords('x', [{ id: 'a', keywords: ['x'], match: 'contains' as never }]), { name: 'ConfigurationError', message: /rule 0: unknown match mode "contains"/ });
+});
+
 test('"الله" is found when its ا is repeated too, also joined to another word', () => {
   for (const [text, keyword] of [
     ['يا ااااللللله', 'الله'],

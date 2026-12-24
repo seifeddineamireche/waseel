@@ -208,7 +208,8 @@ function matches(message: MessageTexts, { readings, hasArticle }: PreparedKeywor
 /**
  * Returns the first rule (in array order) with a keyword that matches the text, after both sides
  * go through normalizeArabic, with the keyword that matched. Keywords that are empty after
- * normalization never match. Use createKeywordRouter to validate rules once.
+ * normalization never match. Throws ConfigurationError for keywords that are not an array and for an unknown
+ * match mode. Use createKeywordRouter to validate everything in the rules, and only once.
  *
  * Two habits of chat do not hide a keyword: an Arabic letter repeated three times or more for emphasis
  * ("السعررر"), and a number written against an Arabic word ("مقاس42"). All repeated letters of a message are
@@ -216,8 +217,11 @@ function matches(message: MessageTexts, { readings, hasArticle }: PreparedKeywor
  */
 export function matchKeywords(text: string, rules: KeywordRule[]): KeywordMatch | undefined {
   const message = textsOfMessage(text);
-  for (const rule of rules) {
+  for (const [i, rule] of rules.entries()) {
     const mode = rule.match ?? 'word';
+    // A string would be read letter by letter, and give the answer of a wrong rule.
+    if (!Array.isArray(rule.keywords)) throw new ConfigurationError(`Invalid keyword rules: rule ${i}: keywords must be an array`);
+    if (!MODES.includes(mode)) throw new ConfigurationError(`Invalid keyword rules: rule ${i}: unknown match mode "${String(mode)}"`);
     const attachedLetters = rule.attachedLetters === true;
     for (const keyword of rule.keywords) {
       if (matches(message, prepareKeyword(keyword), mode, attachedLetters)) return { rule, keyword };

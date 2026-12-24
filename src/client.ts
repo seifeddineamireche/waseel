@@ -16,7 +16,7 @@ import type { OutgoingContact } from './contacts.js';
 import { ConfigurationError, MessageInputError, WhatsAppApiError } from './errors.js';
 import { graphError, joinUrl, requestBytes, requestJson, resolveFetchOptions } from './http.js';
 import type { FetchOptions, JsonRequest, JsonResponse, ResolvedFetchOptions } from './http.js';
-import { DEFAULT_MAX_DOWNLOAD_BYTES, checkMediaId, checkMediaUrl, isMediaId, mediaOrigins, uploadBody } from './media.js';
+import { DEFAULT_MAX_DOWNLOAD_BYTES, checkMediaId, checkMediaUrl, checkUploadInput, isMediaId, mediaOrigins, uploadBody } from './media.js';
 import type {
   DownloadMediaOptions,
   DownloadedMedia,
@@ -822,6 +822,7 @@ export class WhatsAppClient {
    * https://developers.facebook.com/documentation/business-messaging/whatsapp/business-phone-numbers/media#upload-media
    */
   async uploadMedia(file: UploadMediaInput, opts: MediaTransferOptions = {}): Promise<UploadedMedia> {
+    checkUploadInput(file);
     const { timeoutMs } = this.#httpFor(opts); // before the file is read, because the caller can change the object then
     const res = await this.#call('POST', `${this.phoneNumberId}/media`, { encoded: await uploadBody(file) }, { timeoutMs });
     const id = asRecord(res.body)?.id;

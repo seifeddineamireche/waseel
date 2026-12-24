@@ -86,11 +86,15 @@ export const DEFAULT_MAX_DOWNLOAD_BYTES = 100 * MB;
 /** The host in every media URL of Meta's webhook pages, such as `webhooks/reference/messages/image`. */
 const META_MEDIA_HOST = 'lookaside.fbsbx.com';
 
-/** The body of an upload request, or MessageInputError with every problem of the input. */
-export async function uploadBody(input: UploadMediaInput): Promise<EncodedBody> {
+/** Names the mistake when the file is given alone, or its parts one by one. */
+export function checkUploadInput(input: unknown): void {
   if (input && (asRecord(input) === undefined || types.isUint8Array(input) || types.isAnyArrayBuffer(input) || input instanceof Blob)) {
     throw new MessageInputError(['uploadMedia takes one object: { data, mimeType, filename }']);
   }
+}
+
+/** The body of an upload request, or MessageInputError with every problem of the input. */
+export async function uploadBody(input: UploadMediaInput): Promise<EncodedBody> {
   const { data, mimeType, filename } = (input ?? {}) as Partial<UploadMediaInput>;
   const issues: string[] = [];
   let size: number | undefined;

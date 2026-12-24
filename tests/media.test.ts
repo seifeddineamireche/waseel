@@ -193,6 +193,8 @@ test('uploadMedia: the file alone is not blamed for being no file', async () => 
   for (const file of [Buffer.from('x'), new Uint8Array(1).buffer, new Blob(['x']), './photo.jpg']) {
     await assert.rejects(client.uploadMedia(file as never), { name: 'MessageInputError', message: /uploadMedia takes one object: \{ data, mimeType, filename \}/ });
   }
+  const inPieces = client.uploadMedia as (...pieces: unknown[]) => Promise<unknown>;
+  await assert.rejects(inPieces.call(client, Buffer.from('x'), 'image/jpeg', 'a.jpg'), { message: /uploadMedia takes one object/ });
   assert.equal(calls.length, 0);
 });
 

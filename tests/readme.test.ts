@@ -21,8 +21,10 @@ function serverExample(file: string): string {
 }
 
 test('README examples pass the type checker', () => {
-  const files = new Map(examples('README.md').map((code, i) => [path(`readme-example-${i}.ts`), code]));
-  assert.ok(files.size >= 3);
+  const files = new Map(
+    ['README.md', 'README.ar.md'].flatMap((file) => examples(file).map((code, i) => [path(`${file}-example-${i}.ts`), code] as const))
+  );
+  assert.ok(files.size >= 6);
   // What an example takes from the ones before it, or from the text around it.
   files.set(
     path('readme-context.d.ts'),
@@ -38,8 +40,10 @@ declare global {
 });
 
 test('README.ar.md has the same examples as README.md, apart from the comments', () => {
+  // Printed and not compiled, because the types count too.
+  const printer = ts.createPrinter({ removeComments: true });
   const codeOf = (file: string): string[] =>
-    examples(file).map((code) => ts.transpileModule(code, { compilerOptions: { removeComments: true, target: ts.ScriptTarget.ES2022 } }).outputText);
+    examples(file).map((code) => printer.printFile(ts.createSourceFile('example.ts', code, ts.ScriptTarget.ES2022)));
   assert.deepEqual(codeOf('README.ar.md'), codeOf('README.md'));
 });
 

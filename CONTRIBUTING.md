@@ -49,7 +49,7 @@ npm does not let you change the README or the changelog of a version once it is 
 3. For the first release only:
    - in `README.md` and `README.ar.md`, put `npm install waseel` in place of all that the Install section says before "waseel is an ES module", except that it needs Node.js 20 or later. Remove "Not on npm yet" under Limits;
    - in `CHANGELOG.md`, remove "Not published to npm yet" from the first lines;
-   - in `SECURITY.md`, write under Supported versions that the latest version on npm is supported.
+   - in `SECURITY.md`, write under Supported versions that the latest version on npm is supported, without its number.
 4. Commit these changes, push them to `main`, and wait until the CI has passed.
 5. On that commit, with nothing left to commit, look at the list of files from `npm pack --dry-run`. Then run `npm publish`, which first runs the type check, the tests and the build.
 6. Tag the same commit with the version, such as `v0.1.1`, and push the tag.

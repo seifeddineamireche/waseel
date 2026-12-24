@@ -189,7 +189,10 @@ test('normalizePhone: a very long input is refused at once', () => {
 
 test('normalizePhone: a country code in place of the options is an error, because it would be ignored', () => {
   assert.throws(() => normalizePhone('501234567', '966' as never), { name: 'ConfigurationError', message: /the options must be an object, such as \{ defaultCountryCode: '966' \}/ });
+  for (const country of ['+966', 'SA', 'dz']) assert.throws(() => normalizePhone('501234567', country as never), { name: 'ConfigurationError' }, country);
+  // What a caller of its own gives there is no option: the index in map(), or the earlier value in a setter of Mongoose.
   assert.deepEqual(['+966501234567', '+213550123456'].map(normalizePhone as (input: string) => string), ['966501234567', '213550123456']);
+  for (const other of ['966501234567', '+213 550 12 34 56', 'phone', '']) assert.equal(normalizePhone('+213550123456', other as never), '213550123456', other);
 });
 
 test('normalizePhone: bad defaultCountryCode throws ConfigurationError', () => {

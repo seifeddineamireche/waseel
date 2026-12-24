@@ -12,10 +12,13 @@ export const VERIFY_TOKEN = 'example-verify-token';
 // In place of the Graph API: it reports what was sent, fails for a recipient that ends in 1, refuses one that ends
 // in 30, and takes its time with a list for one that ends in 5. It takes any upload, and has one file to download.
 // A stopped test run leaves no server and no folder behind.
-const FAKE_FETCH = `import { rmSync as removeFolder } from 'node:fs';
+const PRELUDE = `import { rmSync as removeFolder } from 'node:fs';
+import { format as formatLine } from 'node:util';
 removeFolder(new URL('.', import.meta.url), { recursive: true, force: true }); // the program is in memory now
 process.on('disconnect', () => process.exit());
 process.channel.unref();
+// What is sent and what is logged come over one channel, because between two the order would not be sure.
+console.log = console.error = (...args) => process.send(formatLine(...args) + '\\n');
 globalThis.fetch = async (url, init) => {
   if (String(url).endsWith('/media')) return Response.json({ id: 'MEDIA' });
   if (init.method === 'GET') return new Response('a photo', { headers: { 'Content-Type': 'image/jpeg' } });
@@ -41,18 +44,17 @@ export class ServerProcess {
   readonly #folder = mkdtempSync(join(tmpdir(), 'waseel-example-'));
   readonly child: ChildProcess;
 
-  /** `code` gives its port with process.send(), or writes "listening on port N". */
+  /** `code` gives its port with process.send(), or logs "listening on port N". */
   constructor(code: string, env: Record<string, string> = {}) {
     const library = JSON.stringify(new URL('../src/index.js', import.meta.url).href);
     const { outputText } = ts.transpileModule(code.replace("from 'waseel'", `from ${library}`), {
       compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.ESNext }
     });
     const file = join(this.#folder, 'server.mjs');
-    writeFileSync(file, FAKE_FETCH + outputText);
+    writeFileSync(file, PRELUDE + outputText);
     this.child = fork(file, {
       env: {
         ...process.env,
-        FORCE_COLOR: '0', // in a terminal the test runner sets it to 1, and numbers in the console get colours
         WHATSAPP_TOKEN: 'test-token',
         WHATSAPP_PHONE_NUMBER_ID: '106540352242922',
         WHATSAPP_VERIFY_TOKEN: VERIFY_TOKEN,
@@ -60,7 +62,7 @@ export class ServerProcess {
         ...env
       },
       execArgv: ['--max-old-space-size=64'], // so that memory an attacker can take shows up here
-      stdio: ['ignore', 'pipe', 'pipe', 'ipc']
+      stdio: ['ignore', 'ignore', 'pipe', 'ipc']
     });
   }
 
@@ -72,12 +74,12 @@ export class ServerProcess {
         const [, port] = /listening on port (\d+)/.exec(this.logged) ?? [];
         if (port !== undefined) resolve(Number(port));
       };
-      this.child.stdout?.on('data', log);
-      this.child.stderr?.on('data', log);
+      this.child.stderr?.on('data', log); // an error that stops the example
       // 'close' and not 'exit', which can come before the last lines of the console.
       this.child.once('close', (code) => reject(new Error(`the example stopped at start with code ${code}: ${this.logged}`)));
       this.child.on('message', (message) => {
         if (typeof message === 'number') resolve(message);
+        else if (typeof message === 'string') log(message);
         else this.sent.push(message as Message);
       });
     });

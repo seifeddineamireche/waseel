@@ -121,8 +121,9 @@ export interface IncomingMessageBase {
   username: string | undefined;
   /**
    * `identity_key_hash` of that entry, only when the identity change check is on for your number. Meta makes
-   * a new one when the user's identity changes. To deliver a message only if it has not, store this one and
-   * send it as `identityKeyHash`.
+   * a new one when the user's identity changes. To deliver a message only if it has not, store the one that came
+   * when you were sure who the user is, and send it as `identityKeyHash`. Do not store a different one that comes
+   * later before you have checked again, in another way than WhatsApp: the number can belong to a stranger now.
    * https://developers.facebook.com/documentation/business-messaging/whatsapp/business-phone-numbers/phone-numbers#identity-change-check
    */
   identityKeyHash: string | undefined;
@@ -249,7 +250,9 @@ export interface IncomingInteractiveMessage extends IncomingMessageBase {
 /** The user tapped a quick-reply button of a template message. A tap on a button of sendButtons is `interactive`. */
 export interface IncomingButtonMessage extends IncomingMessageBase {
   type: 'button';
+  /** The `payload` that the template was sent with for this button, or else its label. */
   payload: string;
+  /** The label of the button. */
   text: string;
 }
 

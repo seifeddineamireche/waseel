@@ -130,7 +130,8 @@ export interface WhatsAppClientOptions extends FetchOptions {
 /**
  * Meta accepted the message. That does not mean it was delivered: delivery, or a failure with its
  * reason, arrives later in a webhook, as a status with this message id. A message that could not be delivered
- * in time (by default 30 days, or 10 minutes for an authentication template) is dropped, perhaps without a status:
+ * in time (30 days, or 10 minutes for an authentication template, unless the template has a time of its own) is
+ * dropped, perhaps without a status:
  * https://developers.facebook.com/documentation/business-messaging/whatsapp/messages/send-messages#message-time-to-live-ttl
  */
 export interface SendResult {
@@ -171,10 +172,10 @@ export interface SendOptions extends ReplyOption {
    */
   callbackData?: string | undefined;
   /**
-   * The `identityKeyHash` that you stored for the user, when the identity change check is on for your number.
-   * If the user has changed identity since, Meta does not deliver the message, and a `failed` status brings
-   * the error code `137000`. Then find out who has the number now, send again without this, and store the new
-   * one that the status brings. Sent as `recipient_identity_key_hash`.
+   * The `identityKeyHash` that you stored when you were sure who the user is. It needs the identity change check
+   * for your number. If the user has changed identity since, Meta does not deliver the message, and a `failed`
+   * status brings the error code `137000`. Then find out in another way than WhatsApp who has the number now, send
+   * again without this, and store the new one that the status brings. Sent as `recipient_identity_key_hash`.
    * https://developers.facebook.com/documentation/business-messaging/whatsapp/business-phone-numbers/phone-numbers#identity-change-check
    */
   identityKeyHash?: string | undefined;
@@ -194,7 +195,8 @@ export type TemplateMediaRef = { id: string; link?: undefined } | { link: string
  * https://developers.facebook.com/documentation/business-messaging/whatsapp/templates/overview :
  * - `text`, `image`, `currency` and `date_time`: template-media. `parameter_name` is for templates
  *   with named variables.
- * - `payload`: marketing-templates/media-card-carousel-templates
+ * - `payload`: what the tap on a quick reply button brings back. marketing-templates/media-card-carousel-templates,
+ *   and for other templates https://developers.facebook.com/documentation/business-messaging/whatsapp/reference/whatsapp-business-phone-number/message-api
  * - `coupon_code`: marketing-templates/coupon-templates (at most 20 characters, or 15 in a limited-time offer)
  * - `limited_time_offer`: marketing-templates/limited-time-offer-templates. The time is a UNIX
  *   timestamp in milliseconds, such as Date.now() + 86_400_000.
@@ -226,11 +228,11 @@ export type TemplateParameter =
       action: Record<string, unknown>;
     };
 
-/** A part of the template that has variables. Leave out a header or a body without variables. */
+/** A part of the template that has variables, or a quick reply button with its payload. Leave out a header or a body without variables. */
 export type TemplateComponent =
   | {
       type: 'button';
-      /** A one-time password goes in a `url` button, as Meta's authentication templates show. */
+      /** A one-time password goes in the `body` and again in a `url` button, as Meta's authentication templates show. */
       sub_type:
         | 'quick_reply'
         | 'url'

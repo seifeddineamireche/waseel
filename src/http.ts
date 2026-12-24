@@ -95,10 +95,13 @@ function showsToken(err: unknown, token: string | undefined): boolean {
 /** What was thrown, as text. A fetch wrapper can throw anything, also a parsed answer whose message is an object. */
 function reasonOf(err: unknown): string {
   try {
-    const { message, cause } = (err ?? {}) as { message?: unknown; cause?: { code?: unknown; message?: unknown } | null };
+    type Cause = { code?: unknown; message?: unknown; cause?: Cause } | null | undefined;
+    const { message, cause } = (err ?? {}) as { message?: unknown; cause?: Cause };
     const reason = String(message ?? err);
     // Node's fetch says only "fetch failed". Why is in its cause, as a code such as ENOTFOUND or else in words.
-    const why = cause?.code ?? cause?.message;
+    let why = cause?.code ?? cause?.message;
+    // When a proxy refuses the tunnel, that is a DOMException with the code 0. The answer of the proxy is one cause deeper.
+    if (typeof why !== 'string') why = cause?.cause?.message;
     return typeof why === 'string' && !reason.includes(why) ? `${reason} (${why})` : reason;
   } catch {
     return 'an error that cannot be shown';

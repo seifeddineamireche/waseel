@@ -148,7 +148,14 @@ test('requestJson: the error names the reason that fetch keeps in its cause', as
     [new TypeError('fetch failed', { cause: new Error('bad port') }), 'request failed: fetch failed (bad port)'],
     [new TypeError('fetch failed', { cause: new Error('') }), 'request failed: fetch failed'],
     [new TypeError('fetch failed', { cause: reason(7) }), 'request failed: fetch failed'],
-    [new TypeError('fetch failed', { cause: null }), 'request failed: fetch failed']
+    [new TypeError('fetch failed', { cause: null }), 'request failed: fetch failed'],
+    // As when a proxy refuses the tunnel: the code of the first cause is the 0 of every DOMException.
+    [
+      new TypeError('fetch failed', {
+        cause: Object.assign(reason(0), { cause: Object.assign(new Error('Proxy response (407) !== 200 when HTTP Tunneling'), { code: 'UND_ERR_ABORTED' }) })
+      }),
+      'request failed: fetch failed (Proxy response (407) !== 200 when HTTP Tunneling)'
+    ]
   ];
   for (const [thrown, message] of cases) {
     const { options } = mockFetch(() => {

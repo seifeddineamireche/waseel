@@ -66,7 +66,7 @@ test('isWithinServiceWindow: a last message long after now is an error, and not 
     () => isWithinServiceWindow(now, SERVICE_WINDOW_MS), // a length of time in place of now
     () => isWithinServiceWindow(T0 * 1000, T0)
   ]) {
-    assert.throws(run, { name: 'MessageInputError', message: /lastUserMessageAt is a day or more after now: give the time of the last message first, and then the current time, .* If you do, the clock of this computer is behind$/ });
+    assert.throws(run, { name: 'MessageInputError', message: /lastUserMessageAt is a day or more after now: give the time of the last message first, and then the current time, .* If you do, look at the values, and at the clock of this computer$/ });
   }
   assert.equal(isWithinServiceWindow(T0 + SERVICE_WINDOW_MS - 1, T0), true);
 });

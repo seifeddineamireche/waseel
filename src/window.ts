@@ -61,7 +61,7 @@ export function isWithinServiceWindow(lastUserMessageAt: TimestampInput, now: Ti
   // The two are swapped, or one is not a time, such as the index that filter() gives, and the window would never close.
   // Or the clock is a day behind.
   if (last - current >= SERVICE_WINDOW_MS) {
-    const order = 'give the time of the last message first, and then the current time, each as a Date or in milliseconds. If you do, the clock of this computer is behind';
+    const order = 'give the time of the last message first, and then the current time, each as a Date or in milliseconds. If you do, look at the values, and at the clock of this computer';
     throw new MessageInputError([`lastUserMessageAt is a day or more after now: ${order}`]);
   }
   return current < last + SERVICE_WINDOW_MS;

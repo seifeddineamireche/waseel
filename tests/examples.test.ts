@@ -355,3 +355,30 @@ test('examples/try.js: tells a refusal of Meta from no clear answer, and ignores
     trial.stop();
   }
 });
+
+test('examples/try.js with a phone number: only sends, without a webhook and what belongs to it, and ends', async () => {
+  /** What the program sent and wrote until it ended by itself. */
+  const run = async (...args: string[]): Promise<ServerProcess> => {
+    const trial = new ServerProcess(codeOf('try.js'), { PORT: '0', WHATSAPP_APP_SECRET: '', WHATSAPP_VERIFY_TOKEN: '' }, args);
+    try {
+      await assert.rejects(trial.start(), /the example stopped at start/);
+      return trial;
+    } finally {
+      trial.stop();
+    }
+  };
+  // The shell gives a number with spaces as several arguments.
+  const [good, refused, national, without] = await Promise.all([run('+213', '550 00', '00 02'), run('+213550000030'), run('0550000002'), run()]);
+  const kinds = good.sent.map((sent) => (sent.interactive as Interactive | undefined)?.type ?? sent.type);
+  assert.deepEqual(kinds, ['text', 'button', 'list', 'cta_url', 'location', 'contacts', 'document', 'location_request_message'], good.logged);
+  assert.ok(good.sent.every(({ to, context }) => to === '+213550000002' && context === undefined));
+  assert.match(good.logged, /accepted by Meta: location request\nNow look at your phone\. If nothing arrives, write any message to the number/);
+  assert.equal(good.child.exitCode, 0);
+
+  assert.equal(refused.logged.match(/REFUSED: [a-z ]+ - .*Not in the allowed list/g)?.length, 8, refused.logged);
+  assert.match(refused.logged, /Settle the reason above, then start this program again\.\n$/);
+
+  assert.match(national.logged, /a number with a leading 0 is national: write it with \+ and its country code/);
+  assert.match(without.logged, /WHATSAPP_APP_SECRET is not set: see examples\/env\.example/);
+  assert.equal(national.sent.length + without.sent.length, 0);
+});

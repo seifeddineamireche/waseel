@@ -18,6 +18,6 @@ First release. Not published to npm yet, and not yet tested against a live Whats
 - `isWithinServiceWindow()` and `serviceWindowEndsAt()` for the 24-hour customer service window.
 - Typed errors: `ConfigurationError`, `MessageInputError`, `WhatsAppApiError` (with `status`, 0 when there was no complete answer, plus `code`, `subcode`, `details` and `fbtraceId`) and `WebhookVerificationError`.
 - Zero runtime dependencies. Requests are never redirected, so the access token is sent only to the Graph API host (or the `baseUrl` you set) and, for downloads, to Meta's media host or one you list in `mediaHosts`.
-- A complete bot in Arabic in `examples/bot.js`: it shows a menu, takes an order and asks where to deliver it. And `examples/try.js`, to try waseel on your own number: it sends messages of most kinds to whoever writes the word `waseel`, and prints what becomes of them.
+- A complete bot in Arabic in `examples/bot.js`: it shows a menu, takes an order and asks where to deliver it. And `examples/try.js`, to try waseel on your own number: it sends messages of most kinds to whoever writes the word `waseel`, and prints what becomes of them, or it only sends them to your phone number, without a webhook.
 - Documentation in English and in Arabic (`README.ar.md`).
 - Not included: sending to groups, creating or changing templates, the Marketing Messages API, Flows, catalog and commerce.

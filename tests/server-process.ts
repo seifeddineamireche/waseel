@@ -45,14 +45,14 @@ export class ServerProcess {
   readonly child: ChildProcess;
 
   /** `code` gives its port with process.send(), or logs "listening on port N". */
-  constructor(code: string, env: Record<string, string> = {}) {
+  constructor(code: string, env: Record<string, string> = {}, args: string[] = []) {
     const library = JSON.stringify(new URL('../src/index.js', import.meta.url).href);
     const { outputText } = ts.transpileModule(code.replace("from 'waseel'", `from ${library}`), {
       compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.ESNext }
     });
     const file = join(this.#folder, 'server.mjs');
     writeFileSync(file, PRELUDE + outputText);
-    this.child = fork(file, {
+    this.child = fork(file, args, {
       env: {
         ...process.env,
         WHATSAPP_TOKEN: 'test-token',

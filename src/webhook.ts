@@ -105,7 +105,11 @@ export interface IncomingMessageBase {
    * https://developers.facebook.com/documentation/business-messaging/whatsapp/groups/groups-messaging
    */
   groupId: string | undefined;
-  /** From the Unix-seconds `timestamp` string. */
+  /**
+   * When the user sent the message, in whole seconds. Webhooks can arrive late or out of order: order a chat by
+   * this time, and for the 24-hour window keep the latest one of the customer.
+   * https://developers.facebook.com/documentation/business-messaging/whatsapp/webhooks/overview#webhook-timestamps-and-delivery-order
+   */
   timestamp: Date;
   /** `metadata.phone_number_id` of the business number that received the message ('' if absent). */
   phoneNumberId: string;
@@ -918,7 +922,7 @@ export function verifySubscription(
  * that is neither text nor bytes.
  *
  * Case: the docs do not state the hex case. Meta sends lowercase; this function also accepts
- * uppercase hex, since it compares the decoded digest and so loses no strength. The `sha256=`
+ * uppercase hex, which it lowercases before it compares, and so loses no strength. The `sha256=`
  * prefix must be lowercase.
  *
  * Throws ConfigurationError for a blank appSecret and never returns true in that case.

@@ -165,7 +165,8 @@ export interface ReplyOption {
 export interface SendOptions extends ReplyOption {
   /**
    * A text of yours, such as an order number: at most 512 characters. Every status of the message brings
-   * it back as `callbackData` (sent as `biz_opaque_callback_data`).
+   * it back as `callbackData` (sent as `biz_opaque_callback_data`). If you store statuses under it, use a new
+   * one for each message, also when you send one again.
    * https://developers.facebook.com/documentation/business-messaging/whatsapp/webhooks/reference/messages/status
    */
   callbackData?: string | undefined;

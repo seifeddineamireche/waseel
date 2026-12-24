@@ -82,10 +82,12 @@ function withoutToken(text: string, token: string | undefined): string {
 function showsToken(err: unknown, token: string | undefined): boolean {
   // On Bun, this inspect shows a Headers or Request object as empty, and the one that the console uses does not.
   const { Bun } = globalThis as { Bun?: { inspect: typeof inspect } };
+  // A logger that writes JSON goes deeper than the console does, and does not shorten a long text.
+  const everything = { depth: 20, maxStringLength: Infinity };
   try {
     // A Headers or Request object shows its content only with customInspect, and other objects can hide some with it.
     return [inspect, Bun?.inspect].some((show) =>
-      [true, false].some((customInspect) => show !== undefined && quotesToken(show(err, { depth: 5, customInspect }), token))
+      [true, false].some((customInspect) => show !== undefined && quotesToken(show(err, { ...everything, customInspect }), token))
     );
   } catch {
     return true; // The error has an inspect method that throws.

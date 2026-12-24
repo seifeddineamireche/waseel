@@ -243,7 +243,9 @@ test('requestJson: the token is sent as a bearer token and kept out of the answe
     Object.assign(new Error('failed'), { cause: { request: new Request(URL_X, { headers }) } }),
     Object.assign(new Error('failed'), { config, [inspect.custom]: () => 'failed' }),
     Object.assign(new Error('failed'), { config, [inspect.custom]: unprintable }),
-    new Error('failed', { cause: Object.assign(new Error('inner'), { config }) })
+    new Error('failed', { cause: Object.assign(new Error('inner'), { config }) }),
+    Object.assign(new Error('failed'), { context: { attempts: [{ error: { response: { config } } }] } }),
+    Object.assign(new Error('failed'), { sent: `${'x'.repeat(20_000)} Authorization: Bearer ${token}` })
   ]) {
     const { options } = mockFetch(() => {
       throw error;

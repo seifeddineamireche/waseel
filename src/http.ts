@@ -122,7 +122,7 @@ function showsToken(err: unknown, token: string | undefined): boolean | undefine
       [true, false].some((customInspect) => show !== undefined && quotesToken(show(err, { depth: 5, customInspect }), token))
     );
   } catch {
-    return true; // The error has an inspect method that throws.
+    return undefined; // The error has an inspect method that throws.
   }
 }
 
@@ -154,7 +154,7 @@ function transportError(err: unknown, timedOutAfter: number | undefined, token: 
   const leaks = isQuoted || showsToken(err, token);
   let message = isQuoted ? 'request failed' : `request failed: ${reason}`;
   if (leaks) message += ' (details withheld because they contained the access token)';
-  if (leaks === undefined) message += ' (details withheld because they were too many to search for the access token)';
+  if (leaks === undefined) message += ' (details withheld because they could not be searched for the access token)';
   if (timedOutAfter !== undefined) message = `request timed out after ${timedOutAfter} ms`;
   return new WhatsAppApiError(0, message, {}, leaks === false ? { cause: err } : undefined);
 }

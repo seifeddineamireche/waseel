@@ -237,9 +237,7 @@ test('requestJson: the token is sent as a bearer token and kept out of the answe
   // A fetch wrapper may attach the whole request to its error, at any depth.
   const config = { headers: { Authorization: `Bearer ${token}` } };
   const headers = new Headers(config.headers);
-  const unprintable = (): string => {
-    throw new Error('cannot be shown');
-  };
+  const send = Object.assign(() => undefined, { token });
   for (const error of [
     new TypeError(`invalid header value "Bearer ${token}"`),
     Object.assign(new Error('failed'), { config }),
@@ -247,8 +245,8 @@ test('requestJson: the token is sent as a bearer token and kept out of the answe
     Object.assign(new Error('failed'), { cause: { request: new Request(URL_X, { headers }) } }),
     Object.assign(new Error('failed'), { a: { b: { c: { d: { e: { f: { g: { headers } } } } } } } }),
     Object.assign(new Error('failed'), { a: { b: { c: { d: { e: { f: { g: new Request(URL_X, { headers }) } } } } } } }),
-    Object.assign(new Error('failed'), { config, [inspect.custom]: () => 'failed' }),
-    Object.assign(new Error('failed'), { config, [inspect.custom]: unprintable }),
+    // Only an inspect that ignores the object's own method shows the properties of a function.
+    Object.assign(new Error('failed'), { send, [inspect.custom]: () => 'failed' }),
     new Error('failed', { cause: Object.assign(new Error('inner'), { config }) }),
     Object.assign(new Error('failed'), { context: { attempts: [{ error: { response: { config } } }] } }),
     Object.assign(new Error('failed'), { sent: `${'x'.repeat(20_000)} Authorization: Bearer ${token}` })
@@ -265,6 +263,18 @@ test('requestJson: the token is sent as a bearer token and kept out of the answe
       return true;
     });
   }
+  const unprintable = mockFetch(() => {
+    const show = (): string => {
+      throw new Error('cannot be shown');
+    };
+    throw Object.assign(new Error('failed'), { send, [inspect.custom]: show });
+  });
+  await assert.rejects(requestJson(request, unprintable.options), (err: unknown) => {
+    assert.ok(err instanceof WhatsAppApiError);
+    assert.equal(err.message, 'request failed: failed (details withheld because they could not be searched for the access token)');
+    assert.equal(err.cause, undefined);
+    return true;
+  });
   // A short token, as in a test, must not blank out ordinary words.
   const short = mockFetch(() => json({ error: { message: 'Invalid OAuth access token.' } }, 401));
   assert.equal((await requestJson({ ...request, token: 'token' }, short.options)).text, '{"error":{"message":"Invalid OAuth access token."}}');

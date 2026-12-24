@@ -58,10 +58,10 @@ export function serviceWindowEndsAt(lastUserMessageAt: TimestampInput): Date {
 export function isWithinServiceWindow(lastUserMessageAt: TimestampInput, now: TimestampInput = Date.now()): boolean {
   const last = toEpochMs(lastUserMessageAt, 'lastUserMessageAt');
   const current = toEpochMs(now, 'now');
-  // No clock is that wrong. The two are swapped, or one is not a time, such as the index that filter() gives, and
-  // the window would never close.
+  // The two are swapped, or one is not a time, such as the index that filter() gives, and the window would never close.
+  // Or the clock is a day behind.
   if (last - current >= SERVICE_WINDOW_MS) {
-    const order = 'give the time of the last message first, and then the current time, each as a Date or in milliseconds';
+    const order = 'give the time of the last message first, and then the current time, each as a Date or in milliseconds. If you do, the clock of this computer is behind';
     throw new MessageInputError([`lastUserMessageAt is a day or more after now: ${order}`]);
   }
   return current < last + SERVICE_WINDOW_MS;

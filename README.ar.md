@@ -30,7 +30,7 @@ npm install ../waseel
 
 بعد أول إصدار يكفي `npm install waseel`.
 
-المكتبة وحدة ES. ففي مشروع جديد ضع <code dir="ltr">"type": "module"</code> في ملف `package.json` واستعمل `import`. أما مشروع CommonJS الموجود فيبقى كما هو: حمّل المكتبة فيه بـ <code dir="ltr">await import('waseel')</code> داخل دالة async، أو بـ <code dir="ltr">require('waseel')</code> ابتداءً من Node.js 20.19 أو 22.12. وفي TypeScript ثبّت <code dir="ltr">@types/node</code> أيضًا، واكتب <code dir="ltr">"node"</code> ضمن `types` في `tsconfig.json`. وإذا كان TypeScript يُخرج CommonJS فاجعل `module` هو `nodenext`، حتى لا يتحول <code dir="ltr">import()</code> إلى <code dir="ltr">require()</code>. أما عبارة `import` في أول الملف فتتحول إليه مع ذلك، فتحتاج هي أيضًا إلى Node.js 20.19 أو 22.12.
+المكتبة وحدة ES. ففي مشروع جديد ضع <code dir="ltr">"type": "module"</code> في ملف `package.json` واستعمل `import`. أما مشروع CommonJS الموجود فيبقى كما هو: حمّل المكتبة فيه بـ <code dir="ltr">await import('waseel')</code> داخل دالة async، أو بـ <code dir="ltr">require('waseel')</code> ابتداءً من Node.js 20.19 أو 22.12. وفي TypeScript ثبّت <code dir="ltr">@types/node</code> أيضًا، واكتب <code dir="ltr">"node"</code> ضمن `types` في `tsconfig.json`. وإذا كان TypeScript يُخرج CommonJS فاجعل `module` هو `nodenext`، حتى لا يتحول <code dir="ltr">import()</code> إلى <code dir="ltr">require()</code>. أما عبارة `import` في أول الملف فتتحول إليه مع ذلك، فتحتاج هي أيضًا إلى Node.js 20.19 أو 22.12، وإلى TypeScript 5.8 أو أحدث.
 
 ## ما تحتاجه من Meta
 
@@ -110,7 +110,7 @@ const seen = new Set<string>(); // استعمل في الإنتاج مخزنًا
 
 async function handleMessage(message: IncomingMessage): Promise<void> {
   const to = message.from ?? message.userId; // من له اسم مستخدم يمكنه أن يخفي رقمه
-  if (message.type !== 'text' || to === undefined || message.groupId !== undefined) return;
+  if (message.type !== 'text' || !to || message.groupId) return;
   const hit = route(message.body);
   if (hit?.rule.id === 'hours') await client.sendText(to, 'نفتح من 9 إلى 5');
 }
@@ -167,6 +167,8 @@ createServer(async (req, res) => {
 في `message.from` رقم هاتف المرسل، ويقبله `sendText` كما هو. وقد يغيب إذا كان للمستخدم اسم مستخدم في WhatsApp، فأرسل عندها إلى `message.userId` كما في المثال. وللتعرّف على الشخص استعمل `message.userId` أيضًا كما تنصح Meta، فهو موجود مع رقم الهاتف وبدونه. ويتغير عندما يغيّر الشخص رقمه، فتعطيك رسالة من نوع `system` القيمة `newUserId`، ومعها `previousUserId` إذا كانت Meta تعرفها، فحدّث ما خزّنته. والرقم الجديد في `newWaId`. فإذا غاب فاحذف الرقم الذي خزّنته وأرسل إلى `newUserId`، لأن الرقم القديم قد يصير لشخص آخر. والرسالة التي لها `groupId` كُتبت في مجموعة، و`from` هو من كتبها، فالرد على `from` يصل إليه وحده.
 
 يرسل كل `client` من رقم هاتف واحد. وإذا كان لتطبيقك عدة أرقام فإن الـ webhooks الخاصة بها كلها تصل إلى هذا العنوان افتراضيًا، بعد أن [يشترك](#استقبال-الـ-webhooks) التطبيق في حساب المراسلة لكل منها. ويخبرك `message.phoneNumberId` بالرقم الذي كتب إليه المستخدم، فأجب بالـ `client` الخاص بذلك الرقم.
+
+وإذا كان خادمك يخدم عدة تطبيقات في Meta فأعطِ كل تطبيق عنوان webhook خاصًا به، حتى تعرف أي مفتاح سري وأي رمز تحقق تستعمل. وبعد <code dir="ltr">verifyWebhook()</code> استعمل فقط الرسائل والحالات التي يكون `phoneNumberId` فيها رقمًا من أرقام ذلك التطبيق، لأن من يملك المفتاح السري لتطبيق يستطيع أن يوقّع webhook يذكر رقم تطبيق آخر.
 
 ## إرسال الرسائل
 

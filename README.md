@@ -32,7 +32,7 @@ This makes only a link to the clone, so it works on your computer but not on a s
 
 After the first release it will be `npm install waseel`.
 
-waseel is an ES module. In a new project, set `"type": "module"` in your `package.json` and use `import`. An existing CommonJS project stays as it is: load waseel with `await import('waseel')` inside an async function, or with `require('waseel')` from Node.js 20.19 or 22.12 on. In TypeScript, also install `@types/node` and list `"node"` under `types` in `tsconfig.json`. If it compiles to CommonJS, set `module` to `nodenext`, so that `import()` is not turned into `require()`. An `import` at the top of a file still is, so it needs Node.js 20.19 or 22.12 there too.
+waseel is an ES module. In a new project, set `"type": "module"` in your `package.json` and use `import`. An existing CommonJS project stays as it is: load waseel with `await import('waseel')` inside an async function, or with `require('waseel')` from Node.js 20.19 or 22.12 on. In TypeScript, also install `@types/node` and list `"node"` under `types` in `tsconfig.json`. If it compiles to CommonJS, set `module` to `nodenext`, so that `import()` is not turned into `require()`. An `import` at the top of a file still is, so it needs Node.js 20.19 or 22.12 there too, and TypeScript 5.8 or later.
 
 ## What you need from Meta
 
@@ -107,7 +107,7 @@ const seen = new Set<string>(); // use a shared store with an expiry in producti
 
 async function handleMessage(message: IncomingMessage): Promise<void> {
   const to = message.from ?? message.userId; // a user with a username can hide their number
-  if (message.type !== 'text' || to === undefined || message.groupId !== undefined) return;
+  if (message.type !== 'text' || !to || message.groupId) return;
   const hit = route(message.body);
   if (hit?.rule.id === 'hours') await client.sendText(to, 'نفتح من 9 إلى 5');
 }
@@ -164,6 +164,8 @@ Keep the `try`, the size limit and the single buffer in your own server: an erro
 `message.from` is the sender's phone number, which `sendText` accepts as it is. It can be missing for a user who has a WhatsApp username. Send to `message.userId` then, as the example does. To recognize a person, use `message.userId` too, as Meta advises: it is there with or without a phone number. It changes when they change their number, and a message of type `system` then gives you `newUserId` and, when Meta knows it, `previousUserId`, so update what you stored. Their new number is in `newWaId`. When it is missing, delete the number you stored and write to `newUserId`: the old number can belong to someone else later. A message with a `groupId` was written in a group, and `from` is the person who wrote it, so replying to `from` would answer them privately.
 
 A client sends from one phone number. If your app has several, their webhooks all come to this URL by default, once the app is [subscribed](#webhooks) to the Messaging account of each. `message.phoneNumberId` tells you which number the user wrote to, so answer with the client of that number.
+
+If your server serves several Meta apps, give each app its own webhook address, so that you know which app secret and verify token to use. After `verifyWebhook()`, use only the messages and statuses whose `phoneNumberId` is a number of that app: whoever has the secret of one app can sign a webhook that names the number of another.
 
 ## Sending messages
 

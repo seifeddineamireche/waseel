@@ -22,7 +22,7 @@ Include the version or commit, what you did, and what you expected. Do not inclu
 ## What waseel does not protect you from
 
 - A file that a user sends can be anything. waseel limits its size, not its content, and its name and type are whatever the sender chose.
-- A valid signature proves the webhook came from Meta. It does not prove it is fresh or that it arrives once. Deduplicate as described in the README.
+- A valid signature proves that the sender knows the app secret: Meta, or anybody else who has it. If your server serves several Meta apps, use only the messages and statuses whose `phoneNumberId` belongs to the app whose secret matched. The signature does not prove that the webhook is fresh or that it arrives once. Deduplicate as described in the README.
 - Keep the access token and app secret on your server. Never put them in a browser, a mobile app or a public repository.
 - If a secret leaks, rotate it in the Meta App dashboard. waseel cannot do that for you.
 - waseel has not yet been tested against a live WhatsApp Business account.

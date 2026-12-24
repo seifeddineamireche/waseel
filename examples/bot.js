@@ -155,7 +155,7 @@ function handle(message) {
   }
   const to = message.from ?? message.userId; // a customer with a username can hide their number
   const user = message.userId ?? message.from; // Meta advises to recognize people by the user id
-  if (to === undefined || user === undefined || message.groupId !== undefined) return;
+  if (!to || !user || message.groupId) return;
   if (message.type === 'reaction' || message.type === 'system') return;
   // Of the messages that Meta cannot show, answer only the first one of a new customer (131060). The others can
   // come from a business that uses the API too, and two bots would answer each other for ever.

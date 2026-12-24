@@ -241,6 +241,8 @@ test('requestJson: the token is sent as a bearer token and kept out of the answe
     Object.assign(new Error('failed'), { config }),
     Object.assign(new Error('failed'), { headers }),
     Object.assign(new Error('failed'), { cause: { request: new Request(URL_X, { headers }) } }),
+    Object.assign(new Error('failed'), { a: { b: { c: { d: { e: { f: { g: { headers } } } } } } } }),
+    Object.assign(new Error('failed'), { a: { b: { c: { d: { e: { f: { g: new Request(URL_X, { headers }) } } } } } } }),
     Object.assign(new Error('failed'), { config, [inspect.custom]: () => 'failed' }),
     Object.assign(new Error('failed'), { config, [inspect.custom]: unprintable }),
     new Error('failed', { cause: Object.assign(new Error('inner'), { config }) }),
@@ -279,7 +281,8 @@ test('requestJson: an error that leads to many objects is searched for the token
   const failing = [
     { error: linked(12, { bytes: Buffer.from(token) }), withheld: false },
     { error: linked(500, new Map([['a', new Set([{ header: `Bearer ${token}` }])]])), withheld: true },
-    { error: linked(1, new Array(200_000).fill(0)), withheld: true }, // too long to search
+    { error: linked(1000, {}), withheld: true }, // as in the last two, too much to search
+    { error: linked(1, new Array(200_000).fill(0)), withheld: true },
     { error: linked(1, new Set(Array.from({ length: 200_000 }, (_, i) => i))), withheld: true }
   ];
   const start = performance.now();
@@ -289,7 +292,7 @@ test('requestJson: an error that leads to many objects is searched for the token
     });
     await assert.rejects(requestJson({ method: 'GET', url: URL_X, headers: {}, token }, options), (err: unknown) => {
       assert.ok(err instanceof WhatsAppApiError);
-      assert.equal(/details withheld/.test(err.message), withheld, err.message);
+      assert.match(err.message, withheld ? /^request failed: socket hang up \(details withheld because they / : /^request failed: socket hang up$/);
       assert.equal(err.cause === undefined, withheld);
       return true;
     });

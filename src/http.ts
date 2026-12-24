@@ -39,7 +39,7 @@ export interface JsonResponse {
 }
 
 export interface FetchOptions {
-  /** fetch implementation. Default: the global fetch. It must honour the `signal` it is given, or `timeoutMs` has no effect. */
+  /** fetch implementation. Default: the global fetch. It must honour the `signal` it is given, or `timeoutMs` has no effect, and `redirect: 'manual'`, or a redirect can take the token to another host. */
   fetch?: typeof fetch | undefined;
   /** Timeout of each request, in milliseconds: an integer from 1 to 2147483647. Default 30000. */
   timeoutMs?: number | undefined;
@@ -78,15 +78,18 @@ function withoutToken(text: string, token: string | undefined): string {
   return quotesToken(text, token) ? text.replaceAll(token, '[access token]') : text;
 }
 
-/** More than any real error holds. Going through this many takes about a tenth of a second. */
-const MAX_SEARCHED = 100_000;
+/**
+ * Enough for an error of axios with 20 open connections, to all of which it leads. When hundreds of connections break
+ * at once, a search of all that each error leads to would block the process for seconds.
+ */
+const MAX_SEARCHED = 2000;
 
 /**
  * Whether the token is anywhere in an object, however deep: a logger that writes JSON goes deeper than the console.
- * Each object is read once. An error of axios leads to every open connection, and inspect, which shows an object
- * again on each way to it, can take seconds there.
+ * Each object is read once, unlike with inspect, which shows an object again on each way to it. Gives undefined
+ * when there is too much to search.
  */
-function holdsToken(root: unknown, token: string | undefined): boolean {
+function holdsToken(root: unknown, token: string): boolean | undefined {
   const found = new Set([root]);
   for (const value of found) {
     if (typeof value === 'string' && quotesToken(value, token)) return true;
@@ -94,8 +97,10 @@ function holdsToken(root: unknown, token: string | undefined): boolean {
     if (typeof value !== 'object' || value === null || value === globalThis.process || ArrayBuffer.isView(value)) continue;
     const isList = Array.isArray(value);
     const isCollection = value instanceof Map || value instanceof Set;
-    if (found.size + (isList ? value.length : isCollection ? value.size : 0) > MAX_SEARCHED) return true; // not searched to the end
+    if (found.size + (isList ? value.length : isCollection ? value.size : 0) > MAX_SEARCHED) return undefined;
     if (isCollection) for (const entry of [...value].flat()) found.add(entry);
+    // Their content is in private fields.
+    if (/^\[object (?:Headers|Request)\]$/.test(Object.prototype.toString.call(value))) found.add(inspect(value, { depth: 5 }));
     for (const key of Reflect.ownKeys(value)) {
       found.add(key);
       found.add(Object.getOwnPropertyDescriptor(value, key)?.value); // does not call a getter
@@ -104,12 +109,14 @@ function holdsToken(root: unknown, token: string | undefined): boolean {
   return false;
 }
 
-/** Whether the token is in what a log would show of an error. */
-function showsToken(err: unknown, token: string | undefined): boolean {
+/** Whether the token is in what a log would show of an error, or undefined when that is not known. */
+function showsToken(err: unknown, token: string | undefined): boolean | undefined {
+  if (token === undefined || token.length < MIN_TOKEN_LENGTH) return false;
   // On Bun, this inspect shows a Headers or Request object as empty, and the one that the console uses does not.
   const { Bun } = globalThis as { Bun?: { inspect: typeof inspect } };
   try {
-    if (holdsToken(err, token)) return true;
+    const holds = holdsToken(err, token);
+    if (holds !== false) return holds;
     // A Headers or Request object shows its content only with customInspect, and other objects can hide some with it.
     return [inspect, Bun?.inspect].some((show) =>
       [true, false].some((customInspect) => show !== undefined && quotesToken(show(err, { depth: 5, customInspect }), token))
@@ -135,14 +142,19 @@ function reasonOf(err: unknown): string {
   }
 }
 
-/** A failure before a complete answer. Left out when it quotes the token, as errors of some fetch implementations do. */
+/**
+ * A failure before a complete answer. What was thrown is the cause, unless it leads to the token, as with the errors
+ * of some fetch implementations that hold the whole request.
+ */
 function transportError(err: unknown, timedOutAfter: number | undefined, token: string | undefined): WhatsAppApiError {
   const reason = reasonOf(err);
-  const leaks = quotesToken(reason, token) || showsToken(err, token);
-  let message = `request failed: ${reason}`;
-  if (leaks) message = 'request failed (details withheld because they contained the access token)';
+  const isQuoted = quotesToken(reason, token);
+  const leaks = isQuoted || showsToken(err, token);
+  let message = isQuoted ? 'request failed' : `request failed: ${reason}`;
+  if (leaks) message += ' (details withheld because they contained the access token)';
+  if (leaks === undefined) message += ' (details withheld because they were too many to search for the access token)';
   if (timedOutAfter !== undefined) message = `request timed out after ${timedOutAfter} ms`;
-  return new WhatsAppApiError(0, message, {}, leaks ? undefined : { cause: err });
+  return new WhatsAppApiError(0, message, {}, leaks === false ? { cause: err } : undefined);
 }
 
 /**

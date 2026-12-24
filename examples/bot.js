@@ -160,7 +160,8 @@ function handle(message) {
 
   if (message.phoneNumberId !== client.phoneNumberId) {
     // Written to another number of the same app. If it was this one, WHATSAPP_PHONE_NUMBER_ID is wrong.
-    // To serve several numbers, put message.phoneNumberId in `user` too: a customer can have the same id at all of them.
+    // To serve several numbers, make a client for each, and answer with the one of message.phoneNumberId. Put that id in
+    // `user` too, because a customer can have the same id at all of them.
     console.log('ignored a message to the phone number id', message.phoneNumberId);
     return;
   }

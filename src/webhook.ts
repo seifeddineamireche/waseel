@@ -893,7 +893,7 @@ export function verifySubscription(
   }
   const challenge = pick('challenge');
   if (challenge === undefined || challenge === '') {
-    throw new WebhookVerificationError('hub.challenge is missing');
+    throw new WebhookVerificationError('hub.challenge is missing, or not text as in the address');
   }
   return challenge;
 }

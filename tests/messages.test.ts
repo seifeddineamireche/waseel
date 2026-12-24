@@ -86,13 +86,19 @@ test('options in the place where another method takes them are refused, because 
   };
   for (const [name, input] of Object.entries(inputs)) {
     const send = (client[name as keyof WhatsAppClient] as unknown as Send).bind(client);
-    assert.deepEqual(await issuesOf(() => send(TO, input, { identityKeyHash: 'x' })), ['there is no third argument here: put its fields in the second one'], name);
-    for (const none of [undefined, null, 0]) await sentBy(() => send(TO, input, none)); // such as the index that forEach gives
+    for (const field of ['replyTo', 'callbackData', 'identityKeyHash']) {
+      assert.deepEqual(await issuesOf(() => send(TO, input, { [field]: 'x' })), [`${field} goes in the second argument, with the other fields`], name);
+    }
+    // Nothing is lost here: the index that forEach gives, the empty options of a wrapper, or an option that is in both places.
+    for (const extra of [undefined, null, 0, {}, { replyTo: null }]) await sentBy(() => send(TO, input, extra));
+    await sentBy(() => send(TO, { ...input, replyTo: 'x' }, { replyTo: 'x' }));
   }
   const template = { name: 't', language: 'ar' };
   for (const field of ['replyTo', 'callbackData', 'identityKeyHash']) {
     assert.deepEqual(await issuesOf(() => client.sendTemplate(TO, { ...template, [field]: 'x' })), [`${field} goes in the third argument`]);
     await sentBy(() => client.sendTemplate(TO, { ...template, [field]: undefined }));
+    const both = { ...template, [field]: 'x' };
+    assert.ok(Object.hasOwn(await sentBy(() => client.sendTemplate(TO, both, both as SendOptions)), 'template'));
   }
 });
 

@@ -1,5 +1,6 @@
 import {
   asRecord,
+  checkMisplacedOptions,
   checkNotRepeated,
   checkOptionalText,
   checkRequiredText,
@@ -558,9 +559,7 @@ export class WhatsAppClient {
     const recipient = this.#recipient(to, issues);
     template = inputOf(issues, template);
     opts = optionsOf(issues, opts);
-    for (const name of ['replyTo', 'callbackData', 'identityKeyHash'] as const) {
-      if ((template as SendOptions)[name] !== undefined) issues.push(`${name} goes in the third argument`);
-    }
+    checkMisplacedOptions(issues, template, opts, 'third argument');
     checkRequiredText(issues, 'template name', template.name, MESSAGE_LIMITS.templateName);
     if (!isBlank(template.name) && !TEMPLATE_NAME_PATTERN.test(template.name)) {
       issues.push('template name may contain only lowercase letters a-z, digits and underscores');
@@ -588,7 +587,8 @@ export class WhatsAppClient {
   async sendButtons(to: string, input: SendButtonsInput): Promise<SendResult> {
     const issues: string[] = [];
     const recipient = this.#recipient(to, issues);
-    input = inputOf(issues, input, arguments[2]);
+    input = inputOf(issues, input);
+    checkMisplacedOptions(issues, arguments[2], input, 'second argument, with the other fields');
     checkRequiredText(issues, 'body', input.body, MESSAGE_LIMITS.buttonsBody);
     checkOptionalText(issues, 'footer', input.footer, MESSAGE_LIMITS.footer);
     if (typeof input.header === 'string' && isBlank(input.header)) issues.push('header must be a non-empty string');
@@ -616,7 +616,8 @@ export class WhatsAppClient {
   async sendUrlButton(to: string, input: SendUrlButtonInput): Promise<SendResult> {
     const issues: string[] = [];
     const recipient = this.#recipient(to, issues);
-    input = inputOf(issues, input, arguments[2]);
+    input = inputOf(issues, input);
+    checkMisplacedOptions(issues, arguments[2], input, 'second argument, with the other fields');
     checkRequiredText(issues, 'body', input.body, MESSAGE_LIMITS.urlButtonBody);
     checkRequiredText(issues, 'buttonText', input.buttonText, MESSAGE_LIMITS.urlButtonText);
     if (typeof input.url !== 'string' || !isWebAddress(input.url)) {
@@ -639,7 +640,8 @@ export class WhatsAppClient {
   async sendLocationRequest(to: string, input: SendLocationRequestInput): Promise<SendResult> {
     const issues: string[] = [];
     const recipient = this.#recipient(to, issues);
-    input = inputOf(issues, input, arguments[2]);
+    input = inputOf(issues, input);
+    checkMisplacedOptions(issues, arguments[2], input, 'second argument, with the other fields');
     checkRequiredText(issues, 'body', input.body, MESSAGE_LIMITS.locationRequestBody);
     checkSendOptions(issues, input);
     fail(issues);
@@ -655,7 +657,8 @@ export class WhatsAppClient {
   async sendContactRequest(to: string, input: SendContactRequestInput): Promise<SendResult> {
     const issues: string[] = [];
     const recipient = this.#recipient(to, issues);
-    input = inputOf(issues, input, arguments[2]);
+    input = inputOf(issues, input);
+    checkMisplacedOptions(issues, arguments[2], input, 'second argument, with the other fields');
     checkRequiredText(issues, 'body', input.body);
     checkSendOptions(issues, input);
     fail(issues);
@@ -672,7 +675,8 @@ export class WhatsAppClient {
   async sendList(to: string, input: SendListInput): Promise<SendResult> {
     const issues: string[] = [];
     const recipient = this.#recipient(to, issues);
-    input = inputOf(issues, input, arguments[2]);
+    input = inputOf(issues, input);
+    checkMisplacedOptions(issues, arguments[2], input, 'second argument, with the other fields');
     checkRequiredText(issues, 'body', input.body, MESSAGE_LIMITS.listBody);
     checkRequiredText(issues, 'buttonText', input.buttonText, MESSAGE_LIMITS.listButtonText);
     checkOptionalText(issues, 'header', input.header, MESSAGE_LIMITS.listHeaderText);
@@ -728,7 +732,8 @@ export class WhatsAppClient {
   async sendMedia(to: string, input: SendMediaInput): Promise<SendResult> {
     const issues: string[] = [];
     const recipient = this.#recipient(to, issues);
-    input = inputOf(issues, input, arguments[2]);
+    input = inputOf(issues, input);
+    checkMisplacedOptions(issues, arguments[2], input, 'second argument, with the other fields');
     const types: OutgoingMediaType[] = ['image', 'video', 'audio', 'document', 'sticker'];
     const knownType = types.includes(input.type);
     if (!knownType) issues.push(`type must be one of ${types.join(', ')}`);
@@ -756,7 +761,8 @@ export class WhatsAppClient {
   async sendLocation(to: string, input: SendLocationInput): Promise<SendResult> {
     const issues: string[] = [];
     const recipient = this.#recipient(to, issues);
-    input = inputOf(issues, input, arguments[2]);
+    input = inputOf(issues, input);
+    checkMisplacedOptions(issues, arguments[2], input, 'second argument, with the other fields');
     if (!Number.isFinite(input.latitude) || Math.abs(input.latitude) > 90) {
       issues.push('latitude must be a number between -90 and 90');
     }
@@ -779,7 +785,8 @@ export class WhatsAppClient {
   async sendContacts(to: string, input: SendContactsInput): Promise<SendResult> {
     const issues: string[] = [];
     const recipient = this.#recipient(to, issues);
-    input = inputOf(issues, input, arguments[2]);
+    input = inputOf(issues, input);
+    checkMisplacedOptions(issues, arguments[2], input, 'second argument, with the other fields');
     const cards = requiredEntriesOf(issues, 'contacts', input.contacts, MESSAGE_LIMITS.contactsMax);
     const contacts = cards.map((contact, i) => contactCard(issues, contact, `contact ${i + 1}`));
     checkSendOptions(issues, input);

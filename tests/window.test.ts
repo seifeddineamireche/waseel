@@ -58,6 +58,18 @@ test('isWithinServiceWindow: a last message in the future counts as inside', () 
   assert.equal(isWithinServiceWindow(T0 + 5000, T0), true);
 });
 
+test('isWithinServiceWindow: a last message long after now is an error, and not a window that never closes', () => {
+  const now = new Date(T0);
+  for (const run of [
+    () => isWithinServiceWindow(now, T0 - 2 * SERVICE_WINDOW_MS), // the other way round
+    () => isWithinServiceWindow(now, SERVICE_WINDOW_MS), // a length of time in place of now
+    () => isWithinServiceWindow(T0 * 1000, T0)
+  ]) {
+    assert.throws(run, { name: 'MessageInputError', message: /lastUserMessageAt is more than 24 hours after now: give the time of the last message first, and then the current time/ });
+  }
+  assert.equal(isWithinServiceWindow(T0 + SERVICE_WINDOW_MS, T0), true);
+});
+
 test('isWithinServiceWindow: now defaults to the current time', () => {
   assert.equal(isWithinServiceWindow(Date.now() - 1000), true);
   assert.equal(isWithinServiceWindow(Date.now() - SERVICE_WINDOW_MS - 1000), false);

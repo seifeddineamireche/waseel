@@ -78,6 +78,23 @@ test('a repeated ل before a last ه or ة is found in every word, and not only 
   }
 });
 
+test('"الله" is found when its ا is repeated too, also joined to another word', () => {
+  for (const [text, keyword] of [
+    ['يا ااااللللله', 'الله'],
+    ['وااااللللله ما وصل', 'والله'],
+    ['ياااالللله', 'يالله'],
+    ['انشاااااللللله', 'انشالله'],
+    ['إنشااااءاللللله', 'إنشاءالله'],
+    ['ماشااااءالللله', 'ماشاءالله'],
+    ['عبداااالللله', 'عبدالله']
+  ] as const) {
+    assert.equal(found(text, [keyword]), keyword, text);
+    assert.equal(found(text, ['آلة'], { attachedLetters: true }), undefined, text);
+  }
+  // Without the ا it is another word.
+  for (const [text, keyword] of [['فلللة للبيع', 'فلة'], ['بلللة', 'بلة'], ['وللللله', 'ولله'], ['الحمد لللللله', 'لله']] as const) assert.equal(found(text, [keyword]), keyword, text);
+});
+
 test('a keyword with a number of its own is found beside a repeated letter', () => {
   assert.equal(found('عندكم فيتاميييين ب12؟', ['فيتامين ب12']), 'فيتامين ب12');
   assert.equal(found('ايفووون15', ['ايفون15']), 'ايفون15');

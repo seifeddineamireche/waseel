@@ -75,8 +75,10 @@ function normalize(text: string, step: (letters: string) => string = (letters) =
 const EMPHASIS_RX = /((?=\p{L})\p{Script=Arabic})\1{2,}/gu;
 // A word that is only one letter keeps two of it, so that a laugh, "ههه", is not the هـ of a Hijri year.
 const LAUGH_RX = /(?<!\p{L})((?=\p{L})\p{Script=Arabic})\1{2,}(?!\p{L})/gu;
-// So does the ل of "الله", "اللهم" and "والله". With one, "الله" would look like "آلة" (machine).
-const ALLAH_RX = /(?<!\p{L})([\u0648\u0641\u0628]*\u0627?)\u0644{3,}(?=\u0647+\u0645*(?!\p{L}))/gu;
+// So does the ل of "الله", "اللهم" and "والله", also written in one word as in "ماشاءالله". With one, "الله" would
+// look like "آلة" (machine). What can stand before its ا is listed, because the ل of "رسالة" can be repeated too.
+const ALLAH_RX =
+  /(?<!\p{L})((?:[\u0648\u0641\u0628\u064A]*|\u0639+\u0628+\u062F+|(?:\u0627+\u0646+|\u0645+\u0627+)\u0634+(?:\u0627+\u0621+)?)\u0627+)\u0644{3,}(?=\u0647+\u0645*(?!\p{L}))/gu;
 // Where a number touches an Arabic word, as in "مقاس42". In Arabizi, as in "ch7al", a digit is a letter.
 const NUMBER_EDGE_RX = /(?<=(?=\p{L})\p{Script=Arabic})(?=[0-9])|(?<=[0-9])(?=(?=\p{L})\p{Script=Arabic})/gu;
 

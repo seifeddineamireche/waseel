@@ -32,6 +32,13 @@ export interface TemplateInfo {
   quality: 'GREEN' | 'YELLOW' | 'RED' | 'UNKNOWN' | (string & {}) | undefined;
   /** Why Meta rejected it, such as `INVALID_FORMAT`. Undefined for the others, for which Meta writes `NONE`. */
   rejectedReason: string | undefined;
+  /**
+   * The category that Meta says the template should have, undefined when it has not said so. While it differs from
+   * `category`, a change is announced: Meta turns a utility template into a marketing one, with another price, and
+   * rejects one that should be for authentication.
+   * https://developers.facebook.com/documentation/business-messaging/whatsapp/templates/template-categorization
+   */
+  correctCategory: TemplateInfo['category'];
   /** The header, body, footer and buttons, as received. */
   components: Record<string, unknown>[];
   /** The template object exactly as received. */
@@ -51,7 +58,7 @@ export interface ListTemplatesOptions {
 }
 
 /** All are in the list of available fields. Without `fields`, Meta leaves out the quality and the reason. */
-export const TEMPLATE_FIELDS = 'id,name,language,status,category,parameter_format,quality_score,rejected_reason,components';
+export const TEMPLATE_FIELDS = 'id,name,language,status,category,parameter_format,quality_score,rejected_reason,correct_category,components';
 
 /** Undefined when the object has no id. */
 export function templateInfo(value: unknown): TemplateInfo | undefined {
@@ -69,6 +76,7 @@ export function templateInfo(value: unknown): TemplateInfo | undefined {
     parameterFormat: text('parameter_format'),
     quality: text('score', asRecord(template.quality_score)),
     rejectedReason: reason === 'NONE' ? undefined : reason,
+    correctCategory: text('correct_category') || undefined, // empty when Meta has nothing to say
     components: (Array.isArray(template.components) ? template.components : []).filter((part) => asRecord(part) !== undefined),
     raw: value
   };

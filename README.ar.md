@@ -313,7 +313,7 @@ for await (const { name, language, status } of client.listTemplates({ messagingA
 }
 ```
 
-- تمر `listTemplates` على كل الصفحات. ويحصرها `status` في القوالب ذات الحالة التي تحددها، مثل `APPROVED`. ولكل قالب أيضًا `category` و`quality` و`rejectedReason` و`parameterFormat` و`components` (نص القالب، لا [القيم التي تعطيها لـ `sendTemplate`](#إرسال-الرسائل)). وتقرأ <code dir="ltr">getTemplate(id)</code> قالبًا واحدًا.
+- تمر `listTemplates` على كل الصفحات. ويحصرها `status` في القوالب ذات الحالة التي تحددها، مثل `APPROVED`. ولكل قالب أيضًا `category` و`correctCategory` (تختلف عن `category` عندما تنوي Meta [تغيير فئة القالب](https://developers.facebook.com/documentation/business-messaging/whatsapp/templates/template-categorization#automatic-category-updates)، وغالبًا إلى قالب تسويقي بسعر آخر) و`quality` و`rejectedReason` و`parameterFormat` و`components` (نص القالب، لا [القيم التي تعطيها لـ `sendTemplate`](#إرسال-الرسائل)). وتقرأ <code dir="ltr">getTemplate(id)</code> قالبًا واحدًا.
 - القيمة `messagingAccountId` هي معرّف حساب المراسلة، وهو حساب WhatsApp Business السابق. ويظهر في قسم API Setup. وإذا لم تكتبه استُعمل الذي في خيارات الـ `client`.
 - يحتاج رمز الوصول إلى صلاحية `whatsapp_business_management`، ويحتاج مستخدم النظام الذي ولّده إلى الوصول إلى حساب المراسلة. وبدونهما ترفض Meta الطلب، ويكون `code` في `WhatsAppApiError` هو `200`، وليس هذا حالة HTTP.
 - تسمح Meta بـ 200 من هذه الطلبات في الساعة افتراضيًا، أو [5000](https://developers.facebook.com/documentation/business-messaging/whatsapp/about-the-platform#rate-limits) لحساب نشط له رقم هاتف مسجّل. وكل صفحة طلب واحد، فلا تسأل قبل كل رسالة.

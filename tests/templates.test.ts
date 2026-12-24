@@ -6,7 +6,7 @@ import type { ListTemplatesOptions, TemplateInfo } from '../src/index.js';
 
 const ACCOUNT = '102290129340398';
 const BASE = 'https://graph.facebook.com/v27.0';
-const FIELDS = 'id,name,language,status,category,parameter_format,quality_score,rejected_reason,components';
+const FIELDS = 'id,name,language,status,category,parameter_format,quality_score,rejected_reason,correct_category,components';
 
 /** A client whose requests are answered by `answers` in turn. */
 function setup(answers: [body: unknown, status?: number][], extra: Partial<WhatsAppClientOptions> = {}): { client: WhatsAppClient; urls: URL[] } {
@@ -42,9 +42,10 @@ const reservation = {
   category: 'UTILITY',
   quality_score: { score: 'GREEN', date: 1751247548 },
   rejected_reason: 'NONE',
+  correct_category: 'MARKETING',
   id: '1387372356726668'
 };
-const rejected = { name: 'sale', language: 'ar', status: 'REJECTED', category: 'MARKETING', rejected_reason: 'PROMOTIONAL', id: '1166414785519855' };
+const rejected = { name: 'sale', language: 'ar', status: 'REJECTED', category: 'MARKETING', rejected_reason: 'PROMOTIONAL', correct_category: '', id: '1166414785519855' };
 
 test('listTemplates: exact request, and every field', async () => {
   const { client, urls } = setup([[{ data: [reservation, rejected], paging: { cursors: { before: 'QVFIU1', after: 'QVFIU2' } } }]]);
@@ -58,6 +59,7 @@ test('listTemplates: exact request, and every field', async () => {
       parameterFormat: 'NAMED',
       quality: 'GREEN',
       rejectedReason: undefined,
+      correctCategory: 'MARKETING',
       components: reservation.components,
       raw: reservation
     },
@@ -70,6 +72,7 @@ test('listTemplates: exact request, and every field', async () => {
       parameterFormat: undefined,
       quality: undefined,
       rejectedReason: 'PROMOTIONAL',
+      correctCategory: undefined,
       components: [],
       raw: rejected
     }
@@ -125,9 +128,9 @@ test('listTemplates: uses the account of the client unless another one is given'
 });
 
 test('listTemplates: odd entries are left out, and odd fields are undefined', async () => {
-  const odd = { id: '7', name: 5, language: null, status: {}, quality_score: 'GREEN', rejected_reason: 1, components: [null, 'x', { type: 'BODY' }] };
+  const odd = { id: '7', name: 5, language: null, status: {}, quality_score: 'GREEN', rejected_reason: 1, correct_category: null, components: [null, 'x', { type: 'BODY' }] };
   const { client } = setup([[{ data: [null, 'x', {}, { id: 7 }, { id: '' }, odd], paging: 'x' }]]);
-  const nothing = { name: undefined, language: undefined, status: undefined, category: undefined, parameterFormat: undefined, quality: undefined };
+  const nothing = { name: undefined, language: undefined, status: undefined, category: undefined, parameterFormat: undefined, quality: undefined, correctCategory: undefined };
   assert.deepEqual(await all(client.listTemplates({ messagingAccountId: ACCOUNT })), [
     { id: '7', ...nothing, rejectedReason: undefined, components: [{ type: 'BODY' }], raw: odd }
   ]);

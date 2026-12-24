@@ -309,7 +309,7 @@ for await (const { name, language, status } of client.listTemplates({ messagingA
 }
 ```
 
-- `listTemplates` goes through every page. `status` limits it to templates with one status, such as `APPROVED`, and each template also has its `category`, `quality`, `rejectedReason`, `parameterFormat` and `components` (its text, not the [values that `sendTemplate` takes](#sending-messages)). `getTemplate(id)` reads one.
+- `listTemplates` goes through every page. `status` limits it to templates with one status, such as `APPROVED`, and each template also has its `category`, `correctCategory` (another one than its `category` when Meta is going to [change it](https://developers.facebook.com/documentation/business-messaging/whatsapp/templates/template-categorization#automatic-category-updates), often to a marketing template with another price), `quality`, `rejectedReason`, `parameterFormat` and `components` (its text, not the [values that `sendTemplate` takes](#sending-messages)). `getTemplate(id)` reads one.
 - `messagingAccountId` is the id of your Messaging account, the former WhatsApp Business account. The API Setup panel shows it. The default is the one in the client options.
 - The token needs the `whatsapp_business_management` permission, and its system user needs access to the Messaging account. Without them Meta refuses the request, and the `code` of the `WhatsAppApiError` is `200`, which is not the HTTP status.
 - Meta allows 200 of these requests an hour by default, or [5000](https://developers.facebook.com/documentation/business-messaging/whatsapp/about-the-platform#rate-limits) to an active account with a registered phone number. Each page is one request, so do not ask before every message.

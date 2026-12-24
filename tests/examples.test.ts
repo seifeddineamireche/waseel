@@ -269,51 +269,62 @@ test('the example bot: ends by itself when it is asked to stop', { skip: process
   }
 });
 
-test('examples/try.js: sends one message of each kind to the first person who writes, and says what became of them', async () => {
+test('examples/try.js: sends its messages to who writes the start word, and says what became of them', async () => {
   const trial = new ServerProcess(codeOf('try.js'), { PORT: '0' });
   try {
     await trial.start();
     const now = String(Math.floor(Date.now() / 1000));
     const from = '213550000002';
-    const hello = { id: 'wamid.1', timestamp: now, from, ...text('سلام') };
-    assert.equal(await trial.deliver({ messages: [hello, hello] }), 200);
+    const start = { id: 'wamid.1', timestamp: now, from, ...text(' Waseel ') };
+    // A customer of the number, and a start word that Meta delivers only now.
+    const customer = { ...start, id: 'wamid.C1', from: '213550000003', ...text('سلام') };
+    const late = { ...start, id: 'wamid.C2', timestamp: String(Number(now) - 24 * 60 * 60) };
+    assert.equal(await trial.deliver({ messages: [customer, late, start, start] }), 200);
     await until(() => trial.logged.includes('Now tap a button'));
     const kinds = trial.sent.map((sent) => (sent.interactive as Interactive | undefined)?.type ?? sent.type ?? sent.status);
     assert.deepEqual(kinds, ['read', 'reaction', 'text', 'button', 'list', 'cta_url', 'location', 'contacts', 'document', 'location_request_message']);
     assert.ok(trial.sent.every(({ to, message_id }) => to === `+${from}` || message_id === 'wamid.1'));
     assert.deepEqual(trial.sent[8]?.document, { id: 'MEDIA', caption: 'ملف مرفوع', filename: 'تجربة.txt' });
-    assert.match(trial.logged, /received: text of 4 characters\naccepted by Meta: read mark\naccepted by Meta: reaction\naccepted by Meta: text\n/);
+    assert.match(trial.logged, /ignored: a message from somebody[^]*ignored: waseel, written more than 24 hours ago\naccepted by Meta: read mark\naccepted by Meta: reaction\naccepted by Meta: text\n/);
 
     const failed = { id: 'wamid.B', status: 'failed', timestamp: now, biz_opaque_callback_data: 'buttons', errors: [{ code: 131026, title: 'Message undeliverable' }] };
-    await trial.deliver({ statuses: [failed, { id: 'wamid.C', status: 'sent', timestamp: now }] });
-    await until(() => trial.logged.includes('sent: reaction'));
-    assert.match(trial.logged, /failed: buttons [^]*131026[^]*Message undeliverable[^]*sent: reaction/);
+    await trial.deliver({ statuses: [failed, { id: 'wamid.OUT', status: 'sent', timestamp: now }] });
+    await until(() => trial.logged.includes('sent: '));
+    assert.match(trial.logged, /failed: buttons [^]*131026[^]*Message undeliverable[^]*sent: the reaction, or a message/);
 
     const photo = { id: 'wamid.2', timestamp: now, from, type: 'image', image: { id: '7', mime_type: 'image/jpeg', url: 'https://lookaside.fbsbx.com/whatsapp_business/attachments/?mid=7' } };
     const answers = [{ ...photo, id: 'wamid.3', ...tap('button_reply', 'yes') }, { ...photo, id: 'wamid.4', ...location }, photo];
     await trial.deliver({ messages: answers });
     await until(() => trial.logged.includes('bytes'));
     assert.match(trial.logged, /received: a tap on x yes\nreceived: location 36\.7538 3\.0588\nreceived: image image\/jpeg 7 bytes\n/);
-    // Someone else who writes to the number gets nothing.
-    await trial.deliver({ messages: [{ ...hello, id: 'wamid.5', from: '213550000003' }] });
-    await until(() => trial.logged.split('received: text').length > 2);
     assert.equal(trial.sent.length, kinds.length);
+    // The start word starts it again.
+    await trial.deliver({ messages: [{ ...start, id: 'wamid.5' }] });
+    await until(() => trial.sent.length === 2 * kinds.length);
+    assert.equal(trial.sent.length, 2 * kinds.length);
   } finally {
     trial.stop();
   }
 });
 
-test('examples/try.js: names what Meta refuses, and a wrong phone number id', async () => {
+test('examples/try.js: tells a refusal of Meta from no clear answer, and ignores another phone number', async () => {
   const trial = new ServerProcess(codeOf('try.js'), { PORT: '0' });
   try {
     await trial.start();
-    const message = { id: 'wamid.1', timestamp: String(Math.floor(Date.now() / 1000)), from: '213550000001', ...text('سلام') };
-    await trial.deliver({ metadata: { display_phone_number: '1', phone_number_id: '42' }, messages: [message] });
-    await until(() => trial.logged.includes('WHATSAPP_PHONE_NUMBER_ID is not'));
-    assert.match(trial.logged, /WHATSAPP_PHONE_NUMBER_ID is not the number you wrote to, which has the id 42\n/);
+    const now = String(Math.floor(Date.now() / 1000));
+    const message = { id: 'wamid.1', timestamp: now, from: '213550000001', ...text('waseel') };
+    const other = { metadata: { display_phone_number: '1', phone_number_id: '42' } };
+    await trial.deliver({ ...other, statuses: [{ id: 'wamid.X', status: 'read', timestamp: now }], messages: [message] });
+    await until(() => trial.logged.includes('correct the id'));
+    assert.match(trial.logged, /ignored: a message to the number with the id 42, which is not your WHATSAPP_PHONE_NUMBER_ID\./);
+    assert.ok(!trial.logged.includes('read:'), 'a status of another number');
     await trial.deliver({ messages: [message] });
-    await until(() => trial.logged.includes('Now tap a button'));
-    assert.equal(trial.logged.match(/REFUSED: [a-z ]+ - .*HTTP 500/g)?.length, 9, trial.logged);
+    await until(() => trial.logged.includes('write waseel again'));
+    assert.equal(trial.logged.match(/NO CLEAR ANSWER: [a-z ]+ - .*HTTP 500/g)?.length, 9, trial.logged);
+    await trial.deliver({ messages: [{ ...message, id: 'wamid.2', from: '213550000030' }] });
+    await until(() => trial.logged.split('write waseel again').length > 2);
+    assert.equal(trial.logged.match(/REFUSED: [a-z ]+ - .*Not in the allowed list/g)?.length, 9, trial.logged);
+    assert.ok(!trial.logged.includes('Now tap'));
   } finally {
     trial.stop();
   }

@@ -155,7 +155,7 @@ createServer(async (req, res) => {
 
 Meta calls only a public HTTPS address, so on your own computer put a tunnel in front of port 3000. Start the server first. Then enter that address with `/webhook` at the end, and your verify token, in the webhook configuration of the app, and subscribe to `messages`: see [Webhooks](#webhooks). To try it, write "متى تفتحون؟" to the number of the app: the example answers only that rule, and stays silent for anything else. If no webhook arrives at all, look at the mode of the app too: a new one is in [Development mode](https://developers.facebook.com/documentation/development/build-and-test/app-modes), and Meta [does not send all webhooks](https://developers.facebook.com/documentation/business-messaging/whatsapp/webhooks/overview#troubleshooting) to it until you publish it.
 
-To see all of it work on your own number first, run [`examples/try.js`](examples/try.js) in a clone of the repository, with the same four values and the same webhook address. Write anything to the number from your phone: it sends you one message of each kind, and prints what Meta accepts, what is delivered and what you send back.
+To see all of it work on your own number first, run [`examples/try.js`](examples/try.js) in a clone of the repository, with the same four values and the same webhook address. Write `waseel` to the number from your phone: it sends you messages of most kinds (no template, because Meta must approve one first), and prints what Meta accepts, what is delivered and what you send back.
 
 A complete bot, with a menu, orders and the location of the customer, is in [`examples/bot.js`](examples/bot.js).
 

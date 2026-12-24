@@ -1,17 +1,26 @@
 // @ts-check
 /*
- * Tries waseel with a real number, such as the test number that Meta gives you. Write anything to the number from
- * your phone: you get one message of each kind, and the console shows whether Meta took it and what became of it.
+ * Tries waseel with a real number, such as the test number that Meta gives you. Write the word waseel to the number
+ * from your phone: you get messages of most kinds, and the console shows whether Meta took them and what became of
+ * them. No template is among them, because Meta must approve one first.
  *
  *   npm ci                                   in the root of the repository; it also builds waseel
  *   copy examples/env.example to .env, in the root too, and write your own values in it (not SUPPORT_PHONE)
  *   node --env-file=.env examples/try.js     needs Node.js 20.6 or later
  *
  * With Meta's test number, first add your phone as a recipient in the API Setup panel of the app. The webhook needs
- * a public HTTPS address, as for examples/bot.js. Stop the program with Ctrl+C.
+ * a public HTTPS address and the field `messages`, as for examples/bot.js. Stop the program with Ctrl+C.
  */
 import { createServer } from 'node:http';
-import { WebhookVerificationError, WhatsAppClient, verifySubscription, verifyWebhook } from 'waseel';
+import {
+  WebhookVerificationError,
+  WhatsAppApiError,
+  WhatsAppClient,
+  isWithinServiceWindow,
+  normalizeArabic,
+  verifySubscription,
+  verifyWebhook
+} from 'waseel';
 
 /** @param {string} name */
 function env(name) {
@@ -24,11 +33,13 @@ const APP_SECRET = env('WHATSAPP_APP_SECRET');
 const VERIFY_TOKEN = env('WHATSAPP_VERIFY_TOKEN');
 const client = new WhatsAppClient({ accessToken: env('WHATSAPP_TOKEN'), phoneNumberId: env('WHATSAPP_PHONE_NUMBER_ID') });
 
+const START_WORD = 'waseel';
+
 /** @param {unknown} err */
 const reason = (err) => (err instanceof Error ? err.message : err);
 
 /**
- * Sends one message of each kind. A kind that fails does not stop the next one.
+ * Sends a message of each kind. A kind that fails does not stop the next one.
  * @param {string} to
  * @param {string} messageId
  */
@@ -38,7 +49,7 @@ async function sendEachKind(to, messageId) {
     'read mark': () => client.markAsRead(messageId, { typingIndicator: true }),
     reaction: () => client.sendReaction(to, messageId, '👍'),
     // Every status of a message brings its callbackData back, so the console can name the kind. A reaction has none.
-    text: (callbackData) => client.sendText(to, 'وصلت رسالتك. إليك رسالة من كل نوع.', { replyTo: messageId, callbackData }),
+    text: (callbackData) => client.sendText(to, 'وصلت رسالتك. إليك رسائل للتجربة.', { replyTo: messageId, callbackData }),
     buttons: (callbackData) =>
       client.sendButtons(to, { body: 'اضغط زرا', buttons: [{ id: 'yes', title: 'نعم' }, { id: 'no', title: 'لا' }], callbackData }),
     list: (callbackData) =>
@@ -64,13 +75,20 @@ async function sendEachKind(to, messageId) {
     },
     'location request': (callbackData) => client.sendLocationRequest(to, { body: 'أرسل موقعك، ثم أرسل صورة', callbackData })
   };
+  let accepted = 0;
   for (const [kind, send] of Object.entries(kinds)) {
-    await send(kind).then(
-      () => console.log('accepted by Meta:', kind), // the statuses come later, by webhook
-      (err) => console.error('REFUSED:', kind, '-', reason(err))
-    );
+    try {
+      await send(kind);
+      if (kind !== 'read mark') accepted += 1; // Meta takes this one also when it refuses every message
+      console.log('accepted by Meta:', kind); // the statuses come later, by webhook
+    } catch (err) {
+      // Without a code of Meta, the message can still arrive: the connection broke, or the answer came too late.
+      const isUnclear = err instanceof WhatsAppApiError && err.code === undefined;
+      console.error(isUnclear ? 'NO CLEAR ANSWER:' : 'REFUSED:', kind, '-', reason(err));
+    }
   }
-  console.log('Now tap a button and a row of the list on your phone, and send your location and a photo.');
+  if (accepted > 0) console.log('Now tap a button and a row of the list on your phone, and send your location and a photo.');
+  else console.log(`Meta accepted nothing. Settle the reason above, then write ${START_WORD} again.`);
 }
 
 /** @param {import('waseel').IncomingMessage} message */
@@ -85,10 +103,11 @@ async function show(message) {
 }
 
 /**
- * Only the first person who writes gets the messages, and only once.
- * @type {string | undefined}
+ * Who wrote the start word. Everybody else who writes to the number is left alone.
+ * @type {Set<string>}
  */
-let tester;
+const testers = new Set();
+let isSending = false;
 /**
  * A webhook can be delivered more than once.
  * @type {Set<string>}
@@ -100,11 +119,17 @@ async function handle(message) {
   if (seen.has(message.id)) return;
   seen.add(message.id);
   const to = message.from ?? message.userId; // a user with a username can hide their number
-  if (to === undefined || message.groupId !== undefined) return;
-  const isFirst = tester === undefined;
-  tester ??= to;
-  await show(message).catch((err) => console.error('NOT DOWNLOADED:', reason(err)));
-  if (isFirst) await sendEachKind(to, message.id);
+  if (!to || message.groupId) return;
+  if (message.type === 'text' && normalizeArabic(message.body) === START_WORD) {
+    // Meta delivers what came in while the program was not running, and refuses an answer after 24 hours.
+    if (!isWithinServiceWindow(message.timestamp)) return void console.log(`ignored: ${START_WORD}, written more than 24 hours ago`);
+    if (isSending) return void console.log(`ignored: ${START_WORD}, because the messages are being sent`);
+    testers.add(to);
+    isSending = true;
+    await sendEachKind(to, message.id).finally(() => (isSending = false));
+  } else if (testers.has(to)) {
+    await show(message).catch((err) => console.error('NOT DOWNLOADED:', reason(err)));
+  } else console.log(`ignored: a message from somebody who has not written ${START_WORD}`);
 }
 
 const MAX_BODY_BYTES = 4 * 1024 * 1024; // Meta's webhooks can be up to 3 MB
@@ -116,7 +141,7 @@ const server = createServer(async (req, res) => {
     if (url.pathname !== '/webhook') return void res.writeHead(404).end();
     if (req.method === 'GET') {
       const challenge = verifySubscription(url.searchParams, VERIFY_TOKEN);
-      console.log('Meta has checked the address of the webhook. Now write to the number from your phone.');
+      console.log(`Meta has checked the address. Now subscribe to messages there, and write ${START_WORD} to the number.`);
       return void res.writeHead(200, { 'Content-Type': 'text/plain' }).end(challenge);
     }
 
@@ -131,12 +156,18 @@ const server = createServer(async (req, res) => {
     const events = verifyWebhook({ body: buffer.subarray(0, size), headers: req.headers }, APP_SECRET);
     res.writeHead(200).end(); // answer quickly, then work
 
-    for (const { status, callbackData, errors } of events.statuses) console.log(`${status}:`, callbackData ?? 'reaction', errors ?? '');
+    for (const { status, phoneNumberId, callbackData, errors } of events.statuses) {
+      if (phoneNumberId !== client.phoneNumberId) continue;
+      console.log(`${status}:`, callbackData ?? 'the reaction, or a message that this program did not send', errors ?? '');
+    }
     for (const error of events.errors) console.error(error.code, error.title, error.details);
     for (const skipped of events.skipped) console.error('NOT UNDERSTOOD:', skipped);
     for (const message of events.messages) {
       if (message.phoneNumberId === client.phoneNumberId) await handle(message);
-      else console.error('WHATSAPP_PHONE_NUMBER_ID is not the number you wrote to, which has the id', message.phoneNumberId);
+      else {
+        console.error(`ignored: a message to the number with the id ${message.phoneNumberId}, which is not your WHATSAPP_PHONE_NUMBER_ID.`);
+        console.error('A test from the app dashboard has such an id, and then all is well. If it was your own message, correct the id.');
+      }
     }
   } catch (err) {
     console.error(reason(err)); // also names a wrong secret or verify token
@@ -147,5 +178,6 @@ const server = createServer(async (req, res) => {
 server.listen(Number(process.env.PORT || 3000), () => {
   const address = server.address();
   console.log(`listening on port ${typeof address === 'object' ? address?.port : address}`);
-  console.log('Save the public address, with /webhook at the end, in the app dashboard. Then write to the number.');
+  console.log('Save the public address, with /webhook at the end, in the app dashboard, and subscribe to messages there.');
+  console.log(`Then write ${START_WORD} to the number from your phone.`);
 });

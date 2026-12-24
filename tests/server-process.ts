@@ -9,9 +9,9 @@ import ts from 'typescript';
 export const SECRET = 'example-app-secret';
 export const VERIFY_TOKEN = 'example-verify-token';
 
-// In place of the Graph API: it reports what was sent, refuses a recipient that ends in 1, and takes its time
-// with a list for one that ends in 5. It takes any upload, and has one file to download. A stopped test run
-// leaves no server and no folder behind.
+// In place of the Graph API: it reports what was sent, fails for a recipient that ends in 1, refuses one that ends
+// in 30, and takes its time with a list for one that ends in 5. It takes any upload, and has one file to download.
+// A stopped test run leaves no server and no folder behind.
 const FAKE_FETCH = `import { rmSync as removeFolder } from 'node:fs';
 removeFolder(new URL('.', import.meta.url), { recursive: true, force: true }); // the program is in memory now
 process.on('disconnect', () => process.exit());
@@ -23,8 +23,9 @@ globalThis.fetch = async (url, init) => {
   const to = body.to ?? body.recipient ?? ''; // a read mark has none
   if (to.endsWith('5') && body.interactive?.type === 'list') await new Promise((resolve) => setTimeout(resolve, 300));
   process.send(body);
-  const refused = to.endsWith('1');
-  return Response.json(refused ? {} : { messages: [{ id: 'wamid.OUT' }], success: true }, { status: refused ? 500 : 200 });
+  if (to.endsWith('1')) return Response.json({}, { status: 500 });
+  if (to.endsWith('30')) return Response.json({ error: { message: 'Not in the allowed list', code: 131030 } }, { status: 400 });
+  return Response.json({ messages: [{ id: 'wamid.OUT' }], success: true });
 };
 `;
 

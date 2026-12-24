@@ -162,7 +162,10 @@ export interface ReplyOption {
   replyTo?: string | undefined;
 }
 
-/** What every message can have, except a reaction. */
+/**
+ * What every message can have, except a reaction. An incoming message has `replyTo` and `identityKeyHash` too, for the
+ * chat it came from: to send its content on to somebody else, give the fields one by one, and not the message itself.
+ */
 export interface SendOptions extends ReplyOption {
   /**
    * A text of yours, such as an order number: at most 512 characters. Every status of the message brings

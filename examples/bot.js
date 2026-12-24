@@ -85,13 +85,16 @@ async function answer(to, user, message) {
   const order = orders.get(user);
   const isOpen = order !== undefined && message.timestamp >= order.from && message.timestamp < order.until;
   if (message.type === 'location' && isOpen) {
+    // Tell your kitchen here, and wait until it has the order. If that fails, the order stays open, and the customer
+    // can send the location again. The kitchen can then get the same order.id twice.
+    console.log('new order:', order.id, order.dish, message.latitude, message.longitude);
     orders.set(user, { ...order, until: order.from }); // closed, but kept to know a choice from before this one that comes late
-    console.log('new order:', order.id, order.dish, message.latitude, message.longitude); // tell your kitchen here
     // Every status of this message brings the order number back, so a failure can be matched to the order.
     await client
       .sendText(to, `استلمنا طلبك: ${order.dish}. سنوصله إلى موقعك.`, { callbackData: order.id })
       .catch((err) => {
-        // Without a code Meta did not refuse the message. If it arrived, the customer knows, so ask before you write again.
+        // Without a code Meta did not refuse the message, and it may have arrived. If it did, a status brings this order
+        // number to the webhook: look for one before you send it again.
         const isUnclear = err instanceof WhatsAppApiError && err.code === undefined;
         console.error(isUnclear ? 'no clear answer, it may have arrived:' : 'not delivered:', order.id, reason(err));
       });
@@ -146,6 +149,8 @@ const seen = new Set();
 
 /**
  * The messages of one customer are answered in order, and those of different customers side by side.
+ * Keep this function synchronous: with an await before last.set the order is lost, and forEach does not catch the
+ * error of an async function. To look for the id in a database too, do it at the start of answer().
  * @param {import('waseel').IncomingMessage} message
  */
 function handle(message) {
@@ -155,6 +160,7 @@ function handle(message) {
 
   if (message.phoneNumberId !== client.phoneNumberId) {
     // Written to another number of the same app. If it was this one, WHATSAPP_PHONE_NUMBER_ID is wrong.
+    // To serve several numbers, put message.phoneNumberId in `user` too: a customer can have the same id at all of them.
     console.log('ignored a message to the phone number id', message.phoneNumberId);
     return;
   }
@@ -215,7 +221,8 @@ server.listen(Number(process.env.PORT || 3000), () => {
   const address = server.address();
   console.log(`listening on port ${typeof address === 'object' ? address?.port : address}`);
 });
-// Stop taking webhooks, and end when the messages that have come in are answered.
+// Stop taking webhooks, and end when the messages that have come in are answered. server.close() does not wait for
+// these: before you close a database in its callback, wait for Promise.all([...last.values()].map(({ done }) => done)).
 for (const signal of ['SIGINT', 'SIGTERM']) {
   process.once(signal, () => {
     server.close();

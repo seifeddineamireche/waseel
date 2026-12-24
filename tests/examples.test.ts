@@ -74,14 +74,14 @@ test('the example bot: from the first message to the order', async () => {
 
   const done = await say(location);
   assert.match((done.text as { body: string }).body, /استلمنا طلبك: محاجب/);
-  await until(() => bot.logged.includes('new order:'));
+  await until(() => /new order: \S+ محاجب/.test(bot.logged));
   assert.match(bot.logged, /new order: \S+ محاجب 36\.7538 3\.0588/);
 
   // A failure that Meta reports later names the order.
   const order = done.biz_opaque_callback_data as string;
   const failed = { id: 'wamid.OUT', status: 'failed', timestamp: '1750000000', biz_opaque_callback_data: order, errors: [{ code: 131026, title: 'x' }] };
   assert.equal(await bot.deliver({ statuses: [failed] }), 200);
-  await until(() => bot.logged.includes('not delivered:'));
+  await until(() => bot.logged.includes(`not delivered: ${order}`));
   assert.ok(bot.logged.includes(`not delivered: ${order}`));
 
   // The order is closed, so another location starts from the beginning.
@@ -248,6 +248,26 @@ test('the example bot: says at start which variable is missing or wrong', async 
     } finally {
       wrong.stop();
     }
+  }
+});
+
+test('the example bot: an order that did not reach the kitchen stays open', async () => {
+  // As when somebody puts a call here that can fail.
+  const line = "console.log('new order:'";
+  const failing = code.replace(line, `if (!globalThis.wasDown) throw (globalThis.wasDown = true, new Error('the kitchen is down'));\n    ${line}`);
+  assert.notEqual(failing, code);
+  const other = new ServerProcess(failing, { PORT: '0', SUPPORT_PHONE: '+213550123456' });
+  try {
+    await other.start();
+    const customer = { from: '213550000002', timestamp: String(Math.floor(Date.now() / 1000)) };
+    assert.equal(await other.deliver({ messages: [{ id: 'wamid.1', ...customer, ...tap('list_reply', 'chorba') }, { id: 'wamid.2', ...customer, ...location }] }), 200);
+    await until(() => other.logged.includes('the kitchen is down'));
+    assert.equal(await other.deliver({ messages: [{ id: 'wamid.3', ...customer, ...location }] }), 200);
+    await until(() => other.sent.length > 1);
+    assert.match(other.logged, /the kitchen is down\nnew order: \S+ شوربة فريك/);
+    assert.match((other.sent[1]?.text as { body: string }).body, /استلمنا طلبك: شوربة فريك/);
+  } finally {
+    other.stop();
   }
 });
 

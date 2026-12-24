@@ -155,7 +155,11 @@ test('requestJson: the error names the reason that fetch keeps in its cause', as
         cause: Object.assign(reason(0), { cause: Object.assign(new Error('Proxy response (407) !== 200 when HTTP Tunneling'), { code: 'UND_ERR_ABORTED' }) })
       }),
       'request failed: fetch failed (Proxy response (407) !== 200 when HTTP Tunneling)'
-    ]
+    ],
+    // As from a wrapper that throws an error of its own over the one of Node's fetch.
+    [new Error('POST failed', { cause: new TypeError('fetch failed', { cause: reason('ENOTFOUND') }) }), 'request failed: POST failed (ENOTFOUND)'],
+    [new Error('POST failed', { cause: new TypeError('fetch failed', { cause: new Error('bad port') }) }), 'request failed: POST failed (bad port)'],
+    [new Error('POST failed', { cause: new TypeError('fetch failed') }), 'request failed: POST failed (fetch failed)']
   ];
   for (const [thrown, message] of cases) {
     const { options } = mockFetch(() => {

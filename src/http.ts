@@ -41,7 +41,7 @@ export interface JsonResponse {
 export interface FetchOptions {
   /** fetch implementation. Default: the global fetch. It must honour the `signal` it is given, or `timeoutMs` has no effect, and `redirect: 'manual'`, or a redirect can take the token to another host. */
   fetch?: typeof fetch | undefined;
-  /** Timeout of each request, in milliseconds: an integer from 1 to 2147483647. Default 30000. */
+  /** Timeout of each request, in milliseconds: an integer from 1 to 2147483647. Default 30000. Node's own fetch stops connecting after 10 seconds all the same. */
   timeoutMs?: number | undefined;
 }
 
@@ -130,9 +130,11 @@ function showsToken(err: unknown, token: string | undefined): boolean | undefine
 function reasonOf(err: unknown): string {
   try {
     type Cause = { code?: unknown; message?: unknown; cause?: Cause } | null | undefined;
-    const { message, cause } = (err ?? {}) as { message?: unknown; cause?: Cause };
+    const { message, cause: thrown } = (err ?? {}) as { message?: unknown; cause?: Cause };
     const reason = String(message ?? err);
     // Node's fetch says only "fetch failed". Why is in its cause, as a code such as ENOTFOUND or else in words.
+    // A wrapper can throw an error of its own over the one of fetch, and then why is one cause deeper.
+    const cause = thrown?.message === 'fetch failed' ? (thrown.cause ?? thrown) : thrown;
     let why = cause?.code ?? cause?.message;
     // When a proxy refuses the tunnel, that is a DOMException with the code 0. The answer of the proxy is one cause deeper.
     if (typeof why !== 'string') why = cause?.cause?.message;

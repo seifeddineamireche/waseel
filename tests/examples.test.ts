@@ -372,13 +372,15 @@ test('examples/try.js with a phone number: only sends, without a webhook and wha
   const kinds = good.sent.map((sent) => (sent.interactive as Interactive | undefined)?.type ?? sent.type);
   assert.deepEqual(kinds, ['text', 'button', 'list', 'cta_url', 'location', 'contacts', 'document', 'location_request_message'], good.logged);
   assert.ok(good.sent.every(({ to, context }) => to === '+213550000002' && context === undefined));
-  assert.match(good.logged, /accepted by Meta: location request\nNow look at your phone\. If nothing arrives, write any message to the number/);
+  assert.match(good.logged, /^Sending to \+213550000002\. If that is not your number, [^]*\naccepted by Meta: location request\nNow look at your phone\. If nothing arrives, write any message to the number/);
+  assert.ok(!good.logged.includes('REFUSED'), good.logged);
   assert.equal(good.child.exitCode, 0);
 
   assert.equal(refused.logged.match(/REFUSED: [a-z ]+ - .*Not in the allowed list/g)?.length, 8, refused.logged);
   assert.match(refused.logged, /Settle the reason above, then start this program again\.\n$/);
 
   assert.match(national.logged, /a number with a leading 0 is national: write it with \+ and its country code/);
+  assert.equal(national.child.exitCode, 1);
   assert.match(without.logged, /WHATSAPP_APP_SECRET is not set: see examples\/env\.example/);
   assert.equal(national.sent.length + without.sent.length, 0);
 });

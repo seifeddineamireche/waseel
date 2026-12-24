@@ -12,7 +12,8 @@
  * a public HTTPS address and the field `messages`, as for examples/bot.js. Stop the program with Ctrl+C.
  *
  * For a first try without a webhook, write any message to the number from your phone, and give the program your phone
- * number: it only sends the messages, and ends. In .env it then needs only the token and the phone number id.
+ * number with + and the country code: it only sends the messages, and ends. In .env it then needs only the token and
+ * the phone number id.
  *
  *   node --env-file=.env examples/try.js +966501234567
  */
@@ -185,8 +186,10 @@ const server = createServer(async (req, res) => {
   }
 });
 
-if (phone) await sendEachKind(phone);
-else server.listen(Number(process.env.PORT || 3000), () => {
+if (phone) {
+  console.log(`Sending to +${phone}. If that is not your number, write it with + and the country code.`);
+  await sendEachKind(phone);
+} else server.listen(Number(process.env.PORT || 3000), () => {
   const address = server.address();
   console.log(`listening on port ${typeof address === 'object' ? address?.port : address}`);
   console.log('Save the public address, with /webhook at the end, in the app dashboard, and subscribe to messages there.');

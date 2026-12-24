@@ -4,6 +4,7 @@ dist-tests/
 coverage/
 *.tsbuildinfo
 *.log
+*.tgz
 .DS_Store
 Thumbs.db
 .env

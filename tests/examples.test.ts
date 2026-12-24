@@ -108,11 +108,17 @@ test('the example bot: answers a customer without a visible number, and one refu
   assert.match(bot.logged, /HTTP 500/);
   await say(text('مرحبا'), refused);
 
-  // The reason why an order was not confirmed comes with the number of the order.
-  await say(tap('list_reply', 'chorba'), refused);
-  const order = String((await say(location, refused)).biz_opaque_callback_data);
-  await until(() => bot.logged.includes(`not delivered: ${order}`));
-  assert.match(bot.logged, new RegExp(`new order: ${order} شوربة فريك[^]*not delivered: ${order} .*HTTP 500`));
+  // The reason why an order was not confirmed comes with the number of the order, and whether Meta refused the message.
+  for (const [from, result] of [
+    [refused, 'no clear answer, it may have arrived: ORDER HTTP 500'],
+    [{ from: '213550000030' }, 'not delivered: ORDER Not in the allowed list']
+  ] as const) {
+    await say(tap('list_reply', 'chorba'), from);
+    const order = String((await say(location, from)).biz_opaque_callback_data);
+    const lines = new RegExp(`new order: ${order} شوربة فريك[^]*${result.replace('ORDER', order)}`);
+    await until(() => lines.test(bot.logged));
+    assert.match(bot.logged, lines);
+  }
 });
 
 test('the example bot: takes the location that answers its question, and no older or much later one', async () => {

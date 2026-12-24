@@ -17,6 +17,7 @@ import { randomUUID } from 'node:crypto';
 import { createServer } from 'node:http';
 import {
   WebhookVerificationError,
+  WhatsAppApiError,
   WhatsAppClient,
   createKeywordRouter,
   isWithinServiceWindow,
@@ -89,7 +90,11 @@ async function answer(to, user, message) {
     // Every status of this message brings the order number back, so a failure can be matched to the order.
     await client
       .sendText(to, `استلمنا طلبك: ${order.dish}. سنوصله إلى موقعك.`, { callbackData: order.id })
-      .catch((err) => console.error('not delivered:', order.id, reason(err)));
+      .catch((err) => {
+        // Without a code Meta did not refuse the message. If it arrived, the customer knows, so ask before you write again.
+        const isUnclear = err instanceof WhatsAppApiError && err.code === undefined;
+        console.error(isUnclear ? 'no clear answer, it may have arrived:' : 'not delivered:', order.id, reason(err));
+      });
     return;
   }
   const dish = DISHES.find(({ id }) => id === wish);

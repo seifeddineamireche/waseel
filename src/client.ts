@@ -393,7 +393,7 @@ function checkMediaLink(issues: string[], label: string, link: string): void {
 function checkMediaRef(issues: string[], label: string, { id, link }: { id?: unknown; link?: unknown }): void {
   if ((id === undefined) === (link === undefined)) issues.push(`${label}give exactly one of id and link`);
   if (id !== undefined && isBlank(id)) issues.push(`${label}id must be a non-empty string`);
-  else if (id !== undefined && !isMediaId(id)) issues.push(`${label}id must be the id of the media: for an incoming message its mediaId, not its id`);
+  else if (id !== undefined && !isMediaId(id)) issues.push(`${label}id must be the id of the media (letters, digits, - and _ only): for an incoming message its mediaId, not its id`);
   if (link !== undefined && isBlank(link)) issues.push(`${label}link must be a non-empty string`);
   else if (link !== undefined) checkMediaLink(issues, label, link as string);
 }

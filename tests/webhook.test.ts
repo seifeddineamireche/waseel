@@ -294,7 +294,7 @@ test('verifyWebhook rejects a signed body that is not JSON', () => {
 test('verifyWebhook: each refusal says what is wrong', () => {
   const headers = (body: string): Record<string, string> => ({ 'x-hub-signature-256': sign(body) });
   assert.throws(() => verifyWebhook({ body: '{}', headers: {} }, SECRET), /invalid or missing X-Hub-Signature-256/);
-  assert.throws(() => verifyWebhook({ body: 'not json', headers: headers('{}') }, SECRET), /invalid or missing X-Hub-Signature-256/);
+  assert.throws(() => verifyWebhook({ body: 'not json', headers: headers('{}') }, SECRET), /invalid or missing X-Hub-Signature-256: .*the app secret is wrong or the body/);
   assert.throws(() => verifyWebhook({ body: '{}', headers: {} }, ' '), /appSecret must not be blank/);
   assert.throws(() => verifyWebhook({ body: '{}', headers: {} }, undefined as never), /appSecret must not be blank/);
   // A secret manager whose answer was not awaited.
@@ -1212,7 +1212,7 @@ test('one payload with several entries, changes, messages and statuses', () => {
 test('verifySubscription: the request, an address or the text of the query in place of the parsed query is named', () => {
   const url = new URL('http://localhost/webhook?hub.mode=subscribe&hub.verify_token=t&hub.challenge=1');
   for (const wrong of [{ url: url.href, query: {} }, url, url.search.slice(1), undefined]) {
-    assert.throws(() => verifySubscription(wrong as never, 't'), { name: 'WebhookVerificationError', message: /hub\.mode is missing: give the parsed query, such as req\.query or url\.searchParams/ });
+    assert.throws(() => verifySubscription(wrong as never, 't'), { name: 'WebhookVerificationError', message: /hub\.mode is missing: give the parsed query, such as req\.query or url\.searchParams\. If you do, somebody else opened the address/ });
   }
   assert.equal(verifySubscription(url.searchParams, 't'), '1');
 });

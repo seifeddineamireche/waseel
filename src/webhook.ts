@@ -771,7 +771,7 @@ function parseStatus(s: Rec, ctx: ValueContext): MessageStatusEvent | string {
  *   `skipped`; an unknown or malformed message type becomes an `unsupported` message.
  * - Changes with a `field` other than `messages`, such as `message_template_status_update`, are ignored
  *   and not listed in `skipped`. So is what Meta can put beside the lists of messages, statuses and errors:
- *   `user_actions` (https://developers.facebook.com/documentation/business-messaging/whatsapp/marketing-messages/track-click-events) and `conversation_context`
+ *   `user_actions` (https://developers.facebook.com/documentation/business-messaging/whatsapp/marketing-messages/track-click-events and https://developers.facebook.com/documentation/business-messaging/whatsapp/marketing-messages/track-landing-page-views) and `conversation_context`
  *   (https://developers.facebook.com/documentation/business-messaging/whatsapp/conversation-routing/conversation-context). For those use `verifySignature` and read the raw body yourself.
  * - This does not check a signature. Use `verifyWebhook` for a raw request. A webhook can arrive
  *   more than once: see `IncomingMessageBase.id` and `MessageStatusEvent.id` for the keys to use.
@@ -893,7 +893,9 @@ export function verifySubscription(
     queryValue(query, `hub.${name}`) ?? queryValue(query, `hub_${name}`);
   const mode = pick('mode');
   if (mode === undefined) {
-    throw new WebhookVerificationError('hub.mode is missing: give the parsed query, such as req.query or url.searchParams');
+    throw new WebhookVerificationError(
+      'hub.mode is missing: give the parsed query, such as req.query or url.searchParams. If you do, somebody else opened the address, and not Meta'
+    );
   }
   if (mode !== 'subscribe') throw new WebhookVerificationError('hub.mode is not "subscribe"');
   const token = pick('verify_token');
@@ -963,7 +965,11 @@ export function verifyWebhook(request: { body: RawBody; headers: HeadersSource }
       `the webhook body must be the raw text or bytes as received, got ${request.body === null ? 'null' : typeof request.body}`
     );
   }
-  if (!verified) throw new WebhookVerificationError('invalid or missing X-Hub-Signature-256');
+  if (!verified) {
+    throw new WebhookVerificationError(
+      'invalid or missing X-Hub-Signature-256: if Meta sent this, the app secret is wrong or the body is not as it was received'
+    );
+  }
   let payload: unknown;
   try {
     payload = JSON.parse(body.toString('utf8'));

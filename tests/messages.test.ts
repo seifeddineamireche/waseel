@@ -361,10 +361,11 @@ test('sendButtons: an image, a video or a document in the header', async () => {
   for (const [header, issues] of wrong) assert.deepEqual(await issuesOf(() => client.sendButtons(TO, { ...input, header: header as string })), issues);
 });
 
-test('an incoming message in the place of its media is refused, because its id is not the one of the file', async () => {
+test('an id that is not the one of a file is refused, such as the one of the incoming message', async () => {
   const message = { type: 'image', id: 'wamid.HBgLMTY0NjcwNDM1OTUVAgASGBQzQUY=', mediaId: '1166414785519855', caption: 'Menu' } as const;
-  const hint = 'id must be the id of the media: for an incoming message its mediaId, not its id';
+  const hint = 'id must be the id of the media (letters, digits, - and _ only): for an incoming message its mediaId, not its id';
   assert.deepEqual(await issuesOf(() => client.sendMedia(TO, message)), [hint]);
+  assert.deepEqual(await issuesOf(() => client.sendMedia(TO, { ...message, id: `${message.mediaId}\n` })), [hint]); // as read from a file
   assert.deepEqual(await issuesOf(() => client.sendButtons(TO, { body: 'b', buttons, header: message })), [`header: ${hint}`]);
   const sent = await sentBy(() => client.sendMedia(TO, { ...message, id: message.mediaId }));
   assert.deepEqual(sent.image, { id: message.mediaId, caption: 'Menu' });

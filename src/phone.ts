@@ -199,7 +199,10 @@ export function normalizePhone(input: string, options: NormalizePhoneOptions = {
     throw new MessageInputError(['phone number must be a string']);
   }
   // Only what looks like a country. A caller such as map() or a setter of Mongoose gives an index or the earlier value there.
-  if (typeof options === 'string' && /^(?:\+?\d{1,4}|[a-z]{2})$/i.test(options)) throw new ConfigurationError("the options must be an object, such as { defaultCountryCode: '966' }");
+  if (typeof options === 'string' && /^(?:\+?\d{1,4}|[a-z]{2})$/i.test(options)) {
+    throw new ConfigurationError("the options must be an object, such as { defaultCountryCode: '966' }");
+  }
+  options ??= {}; // null from a database: no options, as everywhere else
   const defaultCode = options.defaultCountryCode;
   const nationalLengths = checkOptions(options);
 

@@ -196,6 +196,12 @@ export interface SharedContactCard {
    * card, which can be of someone else.
    */
   origin: string | undefined;
+  /**
+   * The card in vCard format, which Meta gives when `origin` is `other`. The person who sent it chose the text.
+   * If `formattedName` is missing, the name is in its `FN` line.
+   * https://developers.facebook.com/documentation/business-messaging/whatsapp/business-scoped-user-ids#contacts-webhook
+   */
+  vcard: string | undefined;
   formattedName: string | undefined;
   firstName: string | undefined;
   middleName: string | undefined;
@@ -513,6 +519,7 @@ function contactCard(c: Rec): SharedContactCard {
   const org = sub(c, 'org') ?? {};
   return {
     origin: str(get(c, 'origin')),
+    vcard: str(get(c, 'vcard')),
     formattedName: str(get(name, 'formatted_name')),
     firstName: str(get(name, 'first_name')),
     middleName: str(get(name, 'middle_name')),

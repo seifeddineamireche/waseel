@@ -734,7 +734,8 @@ test('contacts message', () => {
               emails: [{ email: 'b@example.com', type: 'WORK' }],
               urls: [{ url: 'https://example.com', type: 'HOME' }],
               birthday: '1990-01-23',
-              origin: 'other'
+              origin: 'other',
+              vcard: 'BEGIN:VCARD\nVERSION:3.0\nFN:Dr. Barbara J Johnson Esq.\nEND:VCARD'
             },
             'junk',
             { origin: 'contact_request', phones: [{ wa_id: USER }] }
@@ -748,6 +749,7 @@ test('contacts message', () => {
   assert.deepEqual(m.contacts.map(({ raw: _, ...card }) => card), [
     {
       origin: 'other',
+      vcard: 'BEGIN:VCARD\nVERSION:3.0\nFN:Dr. Barbara J Johnson Esq.\nEND:VCARD',
       formattedName: 'Dr. Barbara J Johnson Esq.',
       firstName: 'Barbara',
       middleName: 'Joana',
@@ -768,6 +770,7 @@ test('contacts message', () => {
     },
     {
       origin: 'contact_request',
+      vcard: no,
       ...{ formattedName: no, firstName: no, middleName: no, lastName: no, prefix: no, suffix: no },
       ...{ birthday: no, company: no, department: no, title: no },
       phones: [{ phone: no, waId: USER, type: no }],

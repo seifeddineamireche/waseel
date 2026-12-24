@@ -51,16 +51,18 @@ export function serviceWindowEndsAt(lastUserMessageAt: TimestampInput): Date {
 /**
  * True while less than 24 hours have passed since the user's last message, so a free-form message
  * can be sent. At exactly 24 hours the window counts as closed. A last message dated in the future
- * (clock skew) counts as inside the window, up to 24 hours ahead. The dates are read as in serviceWindowEndsAt, and `now`
- * defaults to the current time.
+ * (clock skew) counts as inside the window, and one that is a day or more ahead is an error. The dates
+ * are read as in serviceWindowEndsAt, and `now` defaults to the current time.
  * This is a local estimate; Meta's servers decide, and a send can still be refused.
  */
 export function isWithinServiceWindow(lastUserMessageAt: TimestampInput, now: Date | number = Date.now()): boolean {
   const last = toEpochMs(lastUserMessageAt, 'lastUserMessageAt');
   const current = toEpochMs(now, 'now');
-  // No clock is that wrong. The two are swapped, or one is not a time, and the window would never close.
-  if (last - current > SERVICE_WINDOW_MS) {
-    throw new MessageInputError(['lastUserMessageAt is more than 24 hours after now: give the time of the last message first, and then the current time']);
+  // No clock is that wrong. The two are swapped, or one is not a time, such as the index that filter() gives, and
+  // the window would never close.
+  if (last - current >= SERVICE_WINDOW_MS) {
+    const order = 'give the time of the last message first, and then the current time, each as a Date or in milliseconds';
+    throw new MessageInputError([`lastUserMessageAt is a day or more after now: ${order}`]);
   }
   return current < last + SERVICE_WINDOW_MS;
 }

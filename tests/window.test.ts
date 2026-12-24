@@ -36,7 +36,7 @@ test('isWithinServiceWindow: a Date of another realm, as structuredClone gives i
 test('a number of epoch seconds is an error, and not a window that closed in 1970', () => {
   const seconds = T0 / 1000;
   for (const run of [() => isWithinServiceWindow(seconds, T0 + 1000), () => serviceWindowEndsAt(seconds)]) {
-    assert.throws(run, { name: 'MessageInputError', message: /lastUserMessageAt is in seconds: give a number in milliseconds, or the timestamp as a string/ });
+    assert.throws(run, { name: 'MessageInputError', message: /lastUserMessageAt is in seconds: multiply it by 1000/ });
   }
   assert.equal(isWithinServiceWindow(0, T0), false); // as some databases store "never"
 });

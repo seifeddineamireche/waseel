@@ -880,7 +880,11 @@ export function verifySubscription(
   checkSetting('verifyToken', verifyToken, 'must not be blank');
   const pick = (name: string): string | undefined =>
     queryValue(query, `hub.${name}`) ?? queryValue(query, `hub_${name}`);
-  if (pick('mode') !== 'subscribe') throw new WebhookVerificationError('hub.mode is not "subscribe"');
+  const mode = pick('mode');
+  if (mode === undefined) {
+    throw new WebhookVerificationError('hub.mode is missing: give the parsed query, such as req.query or url.searchParams');
+  }
+  if (mode !== 'subscribe') throw new WebhookVerificationError('hub.mode is not "subscribe"');
   const token = pick('verify_token');
   // Both sides are hashed first so the comparison does not reveal the token length.
   const digest = (s: string): string => createHash('sha256').update(s, 'utf8').digest('hex');

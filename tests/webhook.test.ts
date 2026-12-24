@@ -1205,3 +1205,11 @@ test('one payload with several entries, changes, messages and statuses', () => {
   assert.equal(events.messages.length, 1);
   assert.equal(events.statuses.length, 1);
 });
+
+test('verifySubscription: the request, an address or the text of the query in place of the parsed query is named', () => {
+  const url = new URL('http://localhost/webhook?hub.mode=subscribe&hub.verify_token=t&hub.challenge=1');
+  for (const wrong of [{ url: url.href, query: {} }, url, url.search.slice(1), undefined]) {
+    assert.throws(() => verifySubscription(wrong as never, 't'), { name: 'WebhookVerificationError', message: /hub\.mode is missing: give the parsed query, such as req\.query or url\.searchParams/ });
+  }
+  assert.equal(verifySubscription(url.searchParams, 't'), '1');
+});

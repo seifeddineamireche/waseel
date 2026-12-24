@@ -380,8 +380,9 @@ export interface MessageStatusEvent {
     | undefined;
   /**
    * `pricing`, when the payload has it: Meta puts it on some of the statuses of a message, so the one furthest
-   * along can be without it. Meta charges only for a delivered message. To add up what messages cost, count each `id`
-   * once (in a group, once for each participant), and only when a `delivered` or `read` has come.
+   * along can be without it. Meta charges for a message when its `type` is `regular`, and only when it is delivered.
+   * To add up what messages cost, count each such `id` once (in a group, once for each participant), and only when a
+   * `delivered` or `read` has come.
    * https://developers.facebook.com/documentation/business-messaging/whatsapp/groups/pricing#how-read-and-delivered-message-status-webhooks-are-processed
    */
   pricing:
